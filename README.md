@@ -29,7 +29,7 @@ WorkflowX provides up to 72 user-facing backend nodes, along with XFlows, XPromp
 
 WorkflowX settings let you enable or disable XFlows, XPrompts, and XNodes and export or import their local library data. Keep credentials and machine-specific paths out of workflows intended for sharing.
 
-Install Python dependencies using the Python executable that runs ComfyUI. The Image Prompt Library, expanded Kie and Atlas catalog, Prompt AssemblerX, and Quick controls are included from release 2.1.18. Use GitHub `main` for NavigatorX, Prompt AssemblerX Advanced, and the updated image handoff controls. See the [feature setup guides](docs/README.md#feature-requirements).
+Install Python dependencies using the Python executable that runs ComfyUI. The Image Prompt Library, expanded Kie and Atlas catalog, Prompt AssemblerX, and Quick controls are included from release 2.1.18. NavigatorX, Prompt AssemblerX Advanced, and the updated image handoff controls are included from 2.1.20. See the [feature setup guides](docs/README.md#feature-requirements).
 
 ![WorkflowX settings](docs/images/workflowx-settings-overview.png)
 
