@@ -921,6 +921,12 @@ except (ImportError, AttributeError):
     logger.warning("StopX and image transfer execution require a supported ComfyUI scheduler")
 
 try:
+    from .workflowx_source_history import register_history_routes
+    register_history_routes()
+except (ImportError, AttributeError):
+    logger.warning("Image SourceX history routes require a supported ComfyUI server")
+
+try:
     from .workflowx_toggle_x import ToggleXController
 
     toggle_x_schema = ToggleXController.define_schema()
@@ -937,6 +943,16 @@ try:
     NODE_DISPLAY_NAME_MAPPINGS[prompt_assembler_schema.node_id] = prompt_assembler_schema.display_name
 except (ImportError, AttributeError):
     logger.warning("Prompt AssemblerX requires ComfyUI Autogrow support")
+
+try:
+    from .workflowx_prompt_assembler import PromptAssemblerXAdvanced, ResolveAssemblerReferences
+
+    for assembler_node in (PromptAssemblerXAdvanced, ResolveAssemblerReferences):
+        assembler_schema = assembler_node.define_schema()
+        NODE_CLASS_MAPPINGS[assembler_schema.node_id] = assembler_node
+        NODE_DISPLAY_NAME_MAPPINGS[assembler_schema.node_id] = assembler_schema.display_name
+except (ImportError, AttributeError):
+    logger.warning("Prompt AssemblerX Advanced requires ComfyUI Autogrow support")
 
 try:
     register_view_image_format_routes()

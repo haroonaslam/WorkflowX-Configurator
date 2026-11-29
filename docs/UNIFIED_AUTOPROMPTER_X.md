@@ -54,7 +54,7 @@ Connected images are sent to the authoring LLM in socket order. A path's editabl
 
 Choose **MiniMax H3 Image** for still-image prompt authoring in **Natural** or **JSON**, with **Text to Image** or **Image to Image** selected explicitly. Its separate negative output is disabled. Short requested exclusions remain inside the positive prompt. Connected images serve the selected path's reference rules; this profile authors text and does not call an image-generation API.
 
-The reference blocks cover pose, support, anatomical and camera-relative sides, visibility, framing, focus, and lighting. JSON keeps those details in the relevant scene fields, including the overall pose summary. Original and current-use blocks are bundled independently so the installed profile remains editable.
+The authoring blocks distinguish physical head orientation from where the eyes look and what the expression conveys. In JSON, use `pose.summary` for overall stance, `pose.head` for head orientation, `subject.gaze` for eye direction, and `subject.expression` for facial expression. Use `wardrobe` for garment fit, coverage, and drape. Mention clothing in the pose when it explains an action or contact. Natural output uses the same distinctions in prose. Original and current-use blocks are bundled independently so the installed profile remains editable.
 
 ### MOSS-Image and FIBO 2
 

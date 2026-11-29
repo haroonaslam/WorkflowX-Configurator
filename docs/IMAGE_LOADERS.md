@@ -2,7 +2,7 @@
 
 WorkflowX provides a standard loader and an advanced loader. Both return normalized image/mask tensors and can load annotated temporary images received from Image TargetX.
 
-For automatic, free-floating image handoffs between native or WorkflowX loaders, see [Image SourceX and Image TargetX](EXECUTION_CONTROLS.md#image-sourcex-and-image-targetx). Copies reach muted or bypassed destination loaders while preserving their modes. Load ImageX Adv switches to Direct automatically.
+For automatic, free-floating image handoffs between native or WorkflowX loaders, see [Image SourceX and Image TargetX](EXECUTION_CONTROLS.md#image-sourcex-and-image-targetx). Copies reach muted or bypassed destination loaders while preserving their modes. Load ImageX Adv switches to Direct automatically. To reuse an earlier capture without queueing a workflow, use [Previous and Next on Image SourceX](EXECUTION_CONTROLS.md#session-history).
 
 ![Load ImageX and Load ImageX Adv](images/workflowx-image-loaders.png)
 

@@ -45,16 +45,20 @@ class _Router:
 
 
 def _install_comfy_stubs():
-    aiohttp = types.ModuleType("aiohttp")
-    web = types.ModuleType("aiohttp.web")
+    try:
+        import aiohttp.web
+    except ImportError:
+        # Keep real aiohttp available to route tests in the same pytest run.
+        aiohttp = types.ModuleType("aiohttp")
+        web = types.ModuleType("aiohttp.web")
 
-    def json_response(data, status=200, **_kwargs):
-        return {"data": data, "status": status}
+        def json_response(data, status=200, **_kwargs):
+            return {"data": data, "status": status}
 
-    web.json_response = json_response
-    aiohttp.web = web
-    sys.modules.setdefault("aiohttp", aiohttp)
-    sys.modules.setdefault("aiohttp.web", web)
+        web.json_response = json_response
+        aiohttp.web = web
+        sys.modules.setdefault("aiohttp", aiohttp)
+        sys.modules.setdefault("aiohttp.web", web)
 
     folder_paths = types.ModuleType("folder_paths")
     folder_paths.get_user_directory = lambda: str(ROOT / ".test_user")
@@ -116,7 +120,7 @@ def test_combined_package_exports_workflowx_and_afj_nodes():
         getattr(comfy_io, "MatchType", None), "Template"
     )
     supports_assembler = hasattr(getattr(comfy_io, "Autogrow", None), "TemplateNames")
-    assert len(module.NODE_CLASS_MAPPINGS) == 84 + supports_toggle_x + supports_assembler
+    assert len(module.NODE_CLASS_MAPPINGS) == 84 + supports_toggle_x + 3 * supports_assembler
     assert module.NODE_CLASS_MAPPINGS["WorkflowX_RetainFaceX"].RETURN_TYPES == ("LATENT", "MASK")
     assert module.NODE_CLASS_MAPPINGS["CodeX"].RETURN_TYPES == ("STRING",)
     if supports_toggle_x:
@@ -138,6 +142,100 @@ def test_combined_package_exports_workflowx_and_afj_nodes():
         assert assembler.check_lazy_status("space", {"prompt_2": None, "prompt_3": None}, disabled_slots='["prompt_2"]') == [
             "prompts.prompt_3"
         ]
+        advanced = module.NODE_CLASS_MAPPINGS["WorkflowXPromptAssemblerXAdvanced"]
+        # The server can initialize the basic node first when building object info.
+        assembler.GET_SCHEMA()
+        advanced.GET_SCHEMA()
+        assert list(assembler.RETURN_TYPES) == ["STRING", "STRING"]
+        assert list(advanced.RETURN_TYPES) == ["STRING", "STRING", "STRING"]
+        prompts_with_role = {**prompts, "prompt_1": " <FACE_REF> <OTHER_REF> "}
+        raw, debug, resolved = advanced.execute(
+            "space", prompts_with_role, disabled_slots='["prompt_2"]', reference_map="face → Picture 1",
+            reference_bindings='{"<FACE_REF>":"<Picture 1>"}',
+        ).result
+        assert raw == "<FACE_REF> <OTHER_REF> moonlight"
+        assert resolved == "<Picture 1> <OTHER_REF> moonlight"
+        assert "\n--- Queued reference bindings ---\nface → Picture 1" in debug
+        assert advanced.execute("space", prompts).result[0] == advanced.execute("space", prompts).result[2]
+        section_rules = json.dumps([
+            {"find": "SECTION {n}", "replace": "SECTION {n}"},
+            {"find": "Section {a}", "replace": "Part {a} ({n})"},
+        ])
+        sections = {
+            "prompt_1": "SECTION {n} <FACE_REF>",
+            "prompt_2": "SECTION {n} hands",
+            "prompt_4": "Main prompt",
+            "prompt_7": "SECTION {n} Section {a} <BODY_REF>",
+        }
+        raw, _, resolved = advanced.execute(
+            "newline", sections, disabled_slots='["prompt_2"]', section_rules=section_rules,
+            reference_bindings='{"<FACE_REF>":"<Picture 1>","<BODY_REF>":"<Picture 3>"}',
+        ).result
+        assert raw == "SECTION 1 <FACE_REF>\n\nMain prompt\n\nSECTION 2 Part B (2) <BODY_REF>"
+        assert resolved.endswith("SECTION 2 Part B (2) <Picture 3>")
+        letter_sections = {f"prompt_{number}": "Section {a}" for number in range(1, 28)}
+        assert advanced.execute("newline", letter_sections, section_rules=section_rules).result[0].endswith("Part AA (27)")
+        aliased_rules = json.dumps([
+            {"find": "SECTION_{n}_FACE", "replace": "SECTION {n}", "alias": "{{section:face}}"},
+            {"find": "SECTION_{n}_HANDS", "replace": "Part {a}", "alias": "{{section:hands}}"},
+        ])
+        alias_sections = {
+            "prompt_1": "SECTION_{n}_FACE <FACE_REF>",
+            "prompt_5": "SECTION_{n}_HANDS Hands",
+            "prompt_7": "Follow {{section:hands}} and {{section:face}}.",
+        }
+        alias_inputs = {"section_rules": aliased_rules,
+                        "reference_bindings": '{"<FACE_REF>":"<Picture 1>"}'}
+        raw, _, resolved = advanced.execute("newline", alias_sections, **alias_inputs).result
+        assert raw.endswith("Follow Part B and SECTION 1.")
+        assert resolved == raw.replace("<FACE_REF>", "<Picture 1>")
+        hands_only = {**alias_sections, "prompt_7": "Follow {{section:hands}}."}
+        assert advanced.execute("newline", hands_only, disabled_slots='["prompt_1"]',
+                                **alias_inputs).result[0].endswith("Follow Part A.")
+        raw, debug, resolved = advanced.execute("newline", alias_sections, disabled_slots='["prompt_5"]',
+                                                **alias_inputs).result
+        assert raw.endswith("Follow {{section:hands}} and SECTION 1.")
+        assert resolved.endswith("Follow {{section:hands}} and SECTION 1.")
+        assert "Alias {{section:hands}} has no matching enabled text." in debug
+        raw, debug, _ = advanced.execute(
+            "newline", {**alias_sections, "prompt_2": "SECTION_{n}_FACE"}, **alias_inputs,
+        ).result
+        assert raw.endswith("Follow Part C and {{section:face}}.")
+        assert "Alias {{section:face}} has multiple values." in debug
+        unresolved = "<HAND_REF> <HAND_REF> <MISSING_REF> {{section:missing}}"
+        raw, debug, resolved = advanced.execute(
+            "space", {"prompt_1": unresolved}, reference_bindings='{"<HAND_REF>":null}',
+        ).result
+        assert raw == resolved == unresolved
+        assert debug.count("Reference <HAND_REF> has no enabled reference.") == 1
+        assert "Reference <MISSING_REF> is undefined." in debug
+        assert "Alias {{section:missing}} is undefined." in debug
+        text_options = json.dumps({
+            "autoAdd": [
+                {"section": "prompt_1", "text": "{{heading}}\nCamera:", "delimiter": "newline"},
+                {"section": "prompt_2", "text": "Style: ", "delimiter": "none"},
+                {"section": "prompt_4", "text": "Disabled prefix", "delimiter": "newline"},
+            ],
+            "expanders": [
+                {"key": "{{heading}}", "value": "SECTION {n}"},
+                {"key": "{{style}}", "value": "Neutral light\nMatch <FACE_REF>."},
+            ],
+        })
+        raw, _, resolved = advanced.execute(
+            "newline", {"prompt_1": "50 mm", "prompt_2": "{{style}}", "prompt_4": ""},
+            disabled_slots='["prompt_4"]', section_rules=section_rules,
+            reference_bindings='{"<FACE_REF>":"<Picture 1>"}', text_options=text_options,
+        ).result
+        assert raw == "SECTION 1\nCamera:\n50 mm\n\nStyle: Neutral light\nMatch <FACE_REF>."
+        assert resolved == raw.replace("<FACE_REF>", "<Picture 1>")
+        static_rule = '[{"find":"FACE_LABEL","replace":"Face Identity","alias":"[[face]]"}]'
+        assert advanced.execute("space", {"prompt_1":"FACE_LABEL", "prompt_2":"FACE_LABEL [[face]]"},
+                                section_rules=static_rule).result[0] == "Face Identity Face Identity Face Identity"
+        resolver = module.NODE_CLASS_MAPPINGS["WorkflowXResolveAssemblerReferences"]
+        assert resolver.execute("<FACE_REF> and <OTHER_REF>", '{"<FACE_REF>":"<Picture 1>"}').result == (
+            "<Picture 1> and <OTHER_REF>",
+        )
+        assert resolver.execute("<HAND_REF>", '{"<HAND_REF>":null}').result == ("<HAND_REF>",)
     voice = module.NODE_CLASS_MAPPINGS["WorkflowX_VoiceChangerX"]
     assert module.NODE_DISPLAY_NAME_MAPPINGS["WorkflowX_VoiceChangerX"] == "Voice ChangerX"
     assert voice.CATEGORY == "WorkflowX/Audio"

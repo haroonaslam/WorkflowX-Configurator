@@ -28,6 +28,7 @@ DEPRECATED_NAMES = {
 }
 FRONTEND_ONLY_TYPES = {"Note"}
 INTERNAL_IDS = {
+    "WorkflowXResolveAssemblerReferences",
     "WorkflowX_RunControls",
     "WorkflowX_ImageTransferLoader",
     "WorkflowX_ImageTransferLoaderAdv",
@@ -39,6 +40,7 @@ INTERNAL_IDS = {
 }
 OPTIONAL_COMFY_API_IDS = {
     "WorkflowXPromptAssemblerX",
+    "WorkflowXPromptAssemblerXAdvanced",
     "WorkflowXToggleXController",
 }
 EXAMPLE_COVERAGE_EXEMPT_IDS = {
@@ -55,6 +57,7 @@ EXAMPLE_RECIPES = {
     "WorkflowX_ImageXSource": "ImageX Source",
     "RefModXAdapter": "RefModX Adapter",
     "WorkflowXPromptAssemblerX": "Prompt AssemblerX",
+    "WorkflowXPromptAssemblerXAdvanced": "Prompt AssemblerX Advanced",
     "WorkflowXToggleXController": "Quick controls",
 }
 

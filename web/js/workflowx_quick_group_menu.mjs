@@ -1,4 +1,9 @@
 const menuBindings = new WeakMap();
+const actionProviders = new Set();
+
+function groupActions(group, x, y) {
+  return [...actionProviders].flatMap((provider) => provider(group, x, y));
+}
 
 function vueMenuAt(event) {
   for (const trigger of document.querySelectorAll('button[data-menu-owner][aria-expanded="true"]')) {
@@ -53,6 +58,7 @@ function appendVueGroupActions(menu, actions) {
 }
 
 export function installQuickGroupMenu(makeActions) {
+  actionProviders.add(makeActions);
   const { LGraphCanvas, LiteGraph } = globalThis;
   const canvasProto = LGraphCanvas?.prototype;
   if (!canvasProto?.processContextMenu || canvasProto.__workflowxQuickGroupMenu) return;
@@ -61,8 +67,10 @@ export function installQuickGroupMenu(makeActions) {
   if (getCanvasMenuOptions) {
     canvasProto.getCanvasMenuOptions = function () {
       const options = getCanvasMenuOptions.apply(this, arguments);
-      const group = classicTargets.get(this);
-      return group && Array.isArray(options) ? [...options, null, ...makeActions(group)] : options;
+      const target = classicTargets.get(this);
+      if (!target || !Array.isArray(options)) return options;
+      const actions = groupActions(target.group, target.x, target.y);
+      return actions.length ? [...options, null, ...actions] : options;
     };
   }
 
@@ -72,7 +80,7 @@ export function installQuickGroupMenu(makeActions) {
     const group = !node && graph?.getGroupOnPos?.(event.canvasX, event.canvasY);
     if (!group) return original.apply(this, arguments);
     if (!LiteGraph?.vueNodesMode) {
-      classicTargets.set(this, group);
+      classicTargets.set(this, { group, x: event.canvasX, y: event.canvasY });
       try {
         return original.apply(this, arguments);
       } finally {
@@ -87,7 +95,8 @@ export function installQuickGroupMenu(makeActions) {
         // Match the native popover to this click so node and link menus are untouched.
         const menu = this.graph === graph && vueMenuAt(event);
         if (menu && this.selectedItems.size === 1 && this.selectedItems.has(group)) {
-          appendVueGroupActions(menu, makeActions(group));
+          const actions = groupActions(group, event.canvasX, event.canvasY);
+          if (actions.length) appendVueGroupActions(menu, actions);
         }
       });
     }

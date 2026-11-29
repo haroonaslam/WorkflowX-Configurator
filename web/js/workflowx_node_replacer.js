@@ -11,7 +11,8 @@ import {
   isQuickModeController,
   registerQuickModeNodes,
 } from "./workflowx_quick_modes.mjs";
-import { installQuickGroupMenu } from "./workflowx_quick_group_menu.mjs?workflowx=2";
+import { installQuickGroupMenu } from "./workflowx_quick_group_menu.mjs?workflowx=4";
+import { navigatorNodeMenuItems } from "./workflowx_navigator.js";
 
 const EXTENSION_NAME = "Comfy.WorkflowXNodeReplacer";
 const MENU_LABEL = "WorkflowX: Replace node...";
@@ -631,6 +632,7 @@ function installMenuHandler(nodeTypeDef) {
       callback: () => addToGroup(this, menuCanvas),
     });
     options.push(...quickModeMenuItems(this));
+    options.push(...navigatorNodeMenuItems(this));
 
     return result;
   };

@@ -22,6 +22,7 @@ import {
   registerQuickToggleDashboard,
 } from "./workflowx_quick_toggle.mjs";
 import { segmentExecutionGraph } from "./segment_run_x_graph.mjs";
+import { bindAssemblerReferences } from "./workflowx_assembler_references.mjs";
 
 const EXTENSION_NAME = "key_config_tools.group_configurator";
 const DEBUG_LOG_ROUTE = "/workflowx_configurator/debug_log";
@@ -698,9 +699,11 @@ function installGraphToPromptPatch() {
     applySelectedConfigAndAdvancedOverrides();
     const promptResult = await originalGraphToPrompt(...args);
     materializeRecursiveSetGets(promptResult, inventory);
-    return pruneToggleInputs(promptResult, args[0] && args[0] !== getGraph()
+    const queueInventory = args[0] && args[0] !== getGraph()
       ? buildGraphInventory(args[0])
-      : inventory);
+      : inventory;
+    pruneToggleInputs(promptResult, queueInventory);
+    return bindAssemblerReferences(promptResult, queueInventory);
   };
 
   app.__workflowXRelayGraphToPromptPatched = true;
@@ -739,6 +742,7 @@ function installGraphToPromptPatch() {
       walk(targetId);
       materializeRecursiveSetGets(result, inventory, { modes, lookups });
     }
+    bindAssemblerReferences(result, inventory, { targetId });
     return { result, inventory };
   };
 }

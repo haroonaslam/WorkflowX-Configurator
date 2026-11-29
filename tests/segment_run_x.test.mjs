@@ -78,6 +78,7 @@ test("segment queues an executable branch without changing canvas modes or later
     assert.equal(f.unrelated.mode, 4);
     assert.deepEqual(Object.keys(prompt.output), ["1", "2"]);
     assert.deepEqual(options.partialExecutionTargets, ["2"]);
+    assert.equal(prompt.workflow.workflowx_segment_run_queue, true);
     assert.equal(prompt.workflow.nodes[0].mode, 2);
     assert.equal(prompt.workflow.nodes[1].mode, 4);
     f.source.mode = 4;

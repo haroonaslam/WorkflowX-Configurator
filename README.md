@@ -4,7 +4,7 @@
 
 WorkflowX is a production toolkit for building, configuring, editing, organizing, and reusing ComfyUI workflows. It combines image and video nodes, model and LoRA controls, structured prompting, remote image APIs, reusable workflow libraries, scoped configuration, and canvas utilities in one package.
 
-WorkflowX provides up to 71 user-facing backend nodes, along with XFlows, XPrompts, XNodes, and canvas controls. Available nodes depend on the installed ComfyUI APIs and feature dependencies.
+WorkflowX provides up to 72 user-facing backend nodes, along with XFlows, XPrompts, XNodes, and canvas controls. Available nodes depend on the installed ComfyUI APIs and feature dependencies.
 
 ## Capabilities
 
@@ -16,9 +16,9 @@ WorkflowX provides up to 71 user-facing backend nodes, along with XFlows, XPromp
 | APIs | Gemini/NanoBanana, Kie, and Atlas image generation/editing | [Remote image APIs](#remote-image-apis) |
 | Image tools | Face protection during refinement, interactive compare/edit, deterministic processing, crop/stitch swap bridge | [Image editing, processing, and swapping](#image-editing-processing-and-swapping) |
 | Output | H.264, H.265, and AV1 video encoding with optional audio | [Video output](#video-output) |
-| Configuration | Config SelectorX, typed Set/Get values, wildcard relay routing, selective execution, stop points, and image handoffs | [Workflow configuration and routing](#workflow-configuration-and-routing) |
+| Configuration | Config SelectorX, typed Set/Get values, wildcard relay routing, selective execution, stop points, and image handoffs with session history | [Workflow configuration and routing](#workflow-configuration-and-routing) |
 | Libraries | XFlows, XPrompts, and XNodes sidebar libraries | [Workflow libraries](#workflow-libraries) |
-| Canvas | Native grouping, compatible node replacement, quick mute and bypass, and source selection | [Canvas right-click utilities](#canvas-right-click-utilities) |
+| Canvas | NavigatorX buttons for nodes, groups, and saved points, plus grouping, replacement, quick mute and bypass, and source selection | [Canvas right-click utilities](#canvas-right-click-utilities) |
 
 ## Installation and settings
 
@@ -29,7 +29,7 @@ WorkflowX provides up to 71 user-facing backend nodes, along with XFlows, XPromp
 
 WorkflowX settings let you enable or disable XFlows, XPrompts, and XNodes and export or import their local library data. Keep credentials and machine-specific paths out of workflows intended for sharing.
 
-Install Python dependencies using the Python executable that runs ComfyUI. See the [feature setup guides](docs/README.md#feature-requirements) for media tools, DetailerX, AuK, and H3 RefMod. The Image Prompt Library, expanded Kie and Atlas catalog, Prompt AssemblerX, and Quick controls require GitHub `main` or a release that includes those changes. They are included in the 2.1.18 release.
+Install Python dependencies using the Python executable that runs ComfyUI. The Image Prompt Library, expanded Kie and Atlas catalog, Prompt AssemblerX, and Quick controls are included from release 2.1.18. Use GitHub `main` for NavigatorX, Prompt AssemblerX Advanced, and the updated image handoff controls. See the [feature setup guides](docs/README.md#feature-requirements).
 
 ![WorkflowX settings](docs/images/workflowx-settings-overview.png)
 
@@ -269,6 +269,26 @@ Only connected inputs appear in the toggle list, labeled with the connected node
 
 See the [Prompt AssemblerX recipe](examples/README.md#prompt-assemblerx).
 
+### Prompt AssemblerX Advanced
+
+**Node ID / category** — `WorkflowXPromptAssemblerXAdvanced` · `WorkflowX`. Requires ComfyUI Autogrow support. It shares Prompt AssemblerX's dynamic inputs, section switches and separators. Wire **`resolved_prompt`** to use the joined text with configured image roles resolved. **`assembled_prompt`** keeps image role tokens for an optional prompt enhancer.
+
+Open **Reference Settings** and choose a wording preset. MiniMax uses `<Picture N>`, Qwen uses numbered plain text, and Klein uses the role description. **Custom** accepts `{n}` for the active image number and `{role}` for the description. Choose an image receiver for numbered references. Custom counts the receiver’s surviving `IMAGE` sockets in displayed order, including unbound inputs. For descriptive text bindings, you can leave the image receiver blank.
+
+Enable a reference binding for a section and set its role token, such as `<BODY_REF>`. For an image binding, also pick the receiver’s image socket and the upstream node to mute. The panel suggests the directly connected source when you select a socket. The section switch and Quick MuteX share the target’s native mute state if both control it. For text bindings, leave the socket and target blank to use the section’s own switch. Use **Required edit base** on an image that must stay enabled and first. The `debug_info` output shows the queued role map.
+
+To resolve references **after** a prompt enhancer, wire `assembled_prompt` through the enhancer and set the optional **Prompt destination** to the node and text input that consume the final prompt. Have the enhancer keep role tokens verbatim. For MiniMax or Qwen, the same conditioning node can receive both images and the final prompt. For Klein with **Set Reference Multi Latent**, pick that node as the image receiver and **CLIP Text Encode** as the optional prompt destination.
+
+Open **Custom Text Bindings** to configure **Find**, **Replace with**, and an optional **Alias** on each row. **Find** matches literal text anywhere in an enabled block. **Replace with** expands `{n}` to `1, 2, 3` and `{a}` to `A, B, C` (continuing with `AA` after `Z`). Each enabled block that matches a Find value counts once.
+
+For example, set **Find** to `SECTION_{n}_FACE`, **Replace with** to `SECTION {n}`, and **Alias** to `{{section:face}}`. Put the Find marker in the Face block and the alias in any block that refers to it. Both expand to the same resolved label. Use a distinct Find marker for a numbered alias when other blocks share a generic marker. These replacements work in both prompt outputs alongside image role tokens.
+
+An unresolved image role such as `<HAND_REF>` or text alias such as `{{section:face}}` stays in the prompt. The workflow continues and reports the unresolved token in `debug_info` and the ComfyUI log. If an alias produces multiple distinct values, it also stays as written.
+
+**Auto Add** inserts multiline text before a selected enabled block. Use **Newline** for a line break between the prefix and the block, or **None** to join them directly. **Expanders** replace exact keys such as `{{style}}` with reusable text in blocks and Auto Add prefixes. Both features apply before custom text bindings and image references, so an expander can include a section marker or an image role token.
+
+See the [Prompt AssemblerX Advanced recipe](examples/README.md#prompt-assemblerx-advanced).
+
 WorkflowX supports natural or structured prompting from images and text, then provides a connected JsonX toolchain for generating, inspecting, importing, and randomizing structured prompt documents.
 
 ### Unified Autoprompter X
@@ -297,7 +317,7 @@ WorkflowX supports natural or structured prompting from images and text, then pr
 
 Connected images are optional prompt-authoring evidence and never select the downstream generation path. Image-capable paths switch between with-reference and inferred-reference instructions; text-only paths can inspect connected media and combine visible evidence with the user's description without exposing reference commentary downstream. Standard-profile instructions are Markdown-backed: packaged defaults live under `unified_autoprompter/reference/original`, while the editable runtime copy lives under `reference/current_use`. Profile Settings edits the exact Common, selected Generation Path, Reference Usage, Output Contract, and Image/Video NSFW files without reformatting them. JsonX has an independently managed `reference/original/JsonX` and `reference/current_use/JsonX` subtree with exact editors for paths, conditions, user templates, context templates, presets, and stage contracts. Preview and dispatch share their respective backend payload builders and keep routing metadata out of model-facing text.
 
-**MiniMax H3 Image** supports Natural or JSON authoring for Text to Image and Image to Image. The separate negative output is disabled; requested exclusions stay inside the positive prompt. Its model-specific blocks cover pose, support, visibility, framing, focus, and reference handling. See the [MiniMax H3 Image profile](docs/UNIFIED_AUTOPROMPTER_X.md#minimax-h3-image).
+**MiniMax H3 Image** supports Natural or JSON authoring for Text to Image and Image to Image. Requested exclusions stay in the positive prompt. The authoring blocks distinguish head orientation, gaze, and expression, and describe garment fit and coverage alongside pose, visibility, and framing. See the [MiniMax H3 Image profile](docs/UNIFIED_AUTOPROMPTER_X.md#minimax-h3-image).
 
 ### JsonX visual and template tools
 
@@ -612,17 +632,17 @@ The larger [advanced configured production workflow](examples/07-advanced-config
 
 Add **Run TargetX** (`WorkflowXRunTargetX`) from the WorkflowX menu and choose an output node. Add **Segment RunX** to display the available targets, then press **▶** beside the path you want to run. Labels use node names and subgraph paths.
 
-Only the selected output and its upstream dependencies are submitted. The queued path can use muted or bypassed nodes without changing their canvas modes, so a normal workflow queued while it runs keeps its own configured state. WorkflowX relay routing and ToggleX selection are resolved when preparing the submitted path. One Segment RunX job is monitored at a time per open workflow; switching workflows stops monitoring without cancelling the queued job.
+Segment RunX submits the selected output and its dependencies, including sources needed by an Image TargetX relay. The queued path can use muted or bypassed nodes while their canvas modes stay as configured for normal queues. WorkflowX relay routing, ToggleX selection, and Prompt AssemblerX Advanced references are resolved for the submitted path. One Segment RunX job is monitored at a time per open workflow. Switching workflows stops monitoring and leaves the queued job in ComfyUI's queue.
 
 ### StopX and image transfers
 
 **StopX**, **Image SourceX**, and **Image TargetX** are free-floating controls under `WorkflowX`; they need no canvas wires. Selections are saved with the workflow, include reachable subgraph paths, and the panels can be resized in both node renderers.
 
-- **StopX** selects a node after which a normal run stops scheduling further nodes. A cached completion counts. It does not activate an inactive or unreachable path and is ignored by Segment RunX and supported selected-output queues.
-- **Image SourceX** selects a native Save Image, Preview Image, Load Image, Load ImageX, or Load ImageX Adv node. It captures the first produced image.
-- **Image TargetX** selects an Image SourceX and a destination loader. **Prepare next run** updates the loader's saved selection while the submitted job uses its existing input. **Use in this run** orders the source before the executing destination and supplies the new image to it.
+- **StopX** selects the last step of a normal queue and holds independent branches, such as a refiner with its own loader, while the stop path and required image relays run. A cached completion counts. Segment RunX and supported selected-output queues ignore StopX.
+- **Image SourceX** captures the first image from a native Save Image, Preview Image, Load Image, Load ImageX, or Load ImageX Adv node. **Previous** and **Next** let you apply one of the last 10 captures to linked loaders without queueing. Restarting ComfyUI clears that history.
+- **Image TargetX** selects a SourceX and destination loader. **Last output** uses the image already selected in the destination. A subsequent successful source run updates the loader for future runs. If the destination has no usable image, the current job can fetch an image from the configured source without changing the saved mode. **Use in this run** relays the source result from the current job whenever the destination executes.
 
-Image copies finish before StopX stops the job. A muted or bypassed destination still receives its copy and retains its mode. Load ImageX Adv switches to **Direct** mode; dimensions and alpha are preserved in the transferred PNG. These execution controls are included in version **2.1.19**. Restart ComfyUI and refresh the browser after installing them.
+A muted or bypassed destination still receives copies and retains its mode. Load ImageX Adv switches to **Direct** mode. The transferred PNG preserves the source dimensions and alpha where available. Restart ComfyUI and refresh the browser after installing changes to the execution controls.
 
 See [execution controls and image handoffs](docs/EXECUTION_CONTROLS.md) for setup, selective-run behavior, ordering limits, and temporary-file lifetime.
 
@@ -664,7 +684,7 @@ XNodes saves reusable nodes, selections, and native groups. Group snippets prese
 
 ## Canvas right-click utilities
 
-WorkflowX adds grouping, replacement, and quick mode actions to node context menus.
+WorkflowX adds grouping, replacement, and quick mode actions to context menus. NavigatorX adds directions between locations in a workflow.
 
 ![WorkflowX context-menu utilities](docs/images/workflowx-context-menu-utilities.png)
 
@@ -688,17 +708,29 @@ Incompatible links are skipped rather than forced, and a result notification rep
 
 ![Replacement result](docs/images/workflowx-replace-node-result.png)
 
+### NavigatorX
+
+**Frontend node / category** — `NavigatorX` · `WorkflowX`. Place compact buttons anywhere on the canvas. Each one jumps to a saved target on the open canvas, including inside a subgraph. Target a node from its right-click menu, a group from its title bar, or an exact location with **WorkflowX: Add NavigatorX canvas point**. Right-click empty canvas or empty space inside a group to create a named point and its linked button.
+
+Use the gear to pick a target, change the display name, set left and top padding, and keep the current zoom or set a fixed percentage. Padding is measured from the top-left of the visible canvas and accepts negative values. Multiple buttons can target the same location with their own views. They share an optional shortcut from **0–9**. The shortcut and toolbar menu use the button marked **Use for shortcut and toolbar**. Numbers assigned to other targets are shown as unavailable.
+
+Use **Duplicate** or copy and paste to create another button. Shift-click to select multiple buttons and drag one to move the selection together. **WorkflowX: Arrange NavigatorX buttons** lays out selected NavigatorX buttons vertically, horizontally, or in a grid with configurable rows and columns. Each layout uses a one-pixel canvas gap. Use **Manage canvas points…** in the toolbar menu to delete a point and keep its buttons available to reassign. See the [NavigatorX guide](docs/NAVIGATOR_X.md).
+
 ### Quick MuteX and Quick BypassX
 
 Right-click a target and choose **WorkflowX: Add to Quick MuteX** or **WorkflowX: Add to Quick BypassX**. The action adds it to the corresponding panel on the main canvas and creates the panel when needed. Targets can be on the main canvas or in a reachable subgraph. Turning a row off applies ComfyUI's native Mute or Bypass mode. Turning it on sets the target to Active. Removing a row leaves the target in its current mode. Config SelectorX can still apply its configured group modes when queueing.
 
 Both individual nodes and groups are supported. Use the node context menu for a node and the separate group context menu for a group. Group rows apply the mode to the group's current members. The menu action only adds a target; the panel toggles remain the controls. Added targets persist in the saved workflow.
 
+Each panel has its own saved target list. Right-click additions go to the first panel of that type. If several panels share a target, each reflects its current mode.
+
 ### Quick ToggleX and ToggleX Controller
 
 Add **ToggleX Controller** (`WorkflowXToggleXController`, category `WorkflowX`) where you need to choose among alternative sources. Connect up to 100 compatible inputs and wire the **selected** output to the consumer. Add **Quick ToggleX** from the WorkflowX node menu on the main canvas and pick a source in the controller's dropdown. The dashboard lists controllers on the main canvas and in reachable subgraphs. Repeated instances of one subgraph definition share its controller selection.
 
 The selection is saved with the workflow. Queueing passes only the selected input to the controller, so an unselected branch can still execute if it has another consumer. If a selected connection disappears, choose another source before queueing. ToggleX Controller requires ComfyUI Autogrow and MatchType support. Quick ToggleX, Quick MuteX, and Quick BypassX are frontend panels.
+
+Multiple Quick ToggleX panels on the main canvas show the same controllers and share their selections.
 
 See the [Quick controls recipe](examples/README.md#quick-controls).
 

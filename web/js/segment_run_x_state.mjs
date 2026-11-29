@@ -4,6 +4,7 @@ export const RUN_TARGET = "WorkflowXRunTargetX";
 export const SEGMENT_RUN = "Segment RunX";
 export const TARGET_PROPERTY = "workflowx_run_output";
 const RECOVERY_KEY = "workflowx.segment-run.recovery.v1";
+export const SEGMENT_QUEUE_FLAG = "workflowx_segment_run_queue";
 
 export function outputTargets(root) {
   return buildGraphInventory(root).instances.filter(({ node }) =>
@@ -138,7 +139,8 @@ export function createSegmentRunner({ app, api, storage = globalThis.sessionStor
       const { result } = await app.workflowxCompileSegment(root, target.executionId);
       if (job.abandoned || rootGraph() !== root) return;
       const output = segmentPrompt(result.output, target.executionId);
-      const queued = await api.queuePrompt(0, { workflow: result.workflow, output },
+      const workflow = { ...result.workflow, [SEGMENT_QUEUE_FLAG]: true };
+      const queued = await api.queuePrompt(0, { workflow, output },
         { partialExecutionTargets: [target.executionId] });
       if (!queued?.prompt_id) throw new Error("ComfyUI did not return a prompt ID.");
       job.promptId = queued.prompt_id;

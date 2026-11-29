@@ -31,6 +31,7 @@ loaders = types.ModuleType(package.__name__ + ".load_image_x")
 loaders.__path__ = [str(ROOT / "load_image_x")]
 sys.modules[loaders.__name__] = loaders
 controls = importlib.import_module(package.__name__ + ".workflowx_run_controls")
+source_history = importlib.import_module(package.__name__ + ".workflowx_source_history")
 runtime = importlib.import_module(loaders.__name__ + ".runtime")
 advanced = importlib.import_module(loaders.__name__ + ".advanced")
 nodes.NODE_CLASS_MAPPINGS.update(controls.NODE_CLASS_MAPPINGS)
@@ -63,6 +64,8 @@ class Trace:
         return {"required": {"image": ("IMAGE",), "label": ("STRING",)}}
 
     def record(self, image, label):
+        if label == "fixture failure":
+            raise RuntimeError(label)
         TRACE.append(label)
         return (image,)
 
@@ -134,12 +137,12 @@ async def checks(directory):
     executor = execution.PromptExecutor(server, cache_type=execution.CacheType.CLASSIC,
                                        cache_args={"ram": 1, "ram_inactive": 1, "lru": 0})
 
-    async def run(p, expected_success=True):
+    async def run(p, expected_success=True, selected_outputs=None, extra_data=None):
         TRACE.clear(); server.events.clear()
         outputs = [id for id, n in p.items() if getattr(nodes.NODE_CLASS_MAPPINGS[n["class_type"]], "OUTPUT_NODE", False)]
-        valid = await execution.validate_prompt("validate", p, outputs)
+        valid = await execution.validate_prompt("validate", p, selected_outputs if selected_outputs is not None else outputs)
         assert valid[0], valid
-        await executor.execute_async(p, uuid.uuid4().hex, {"client_id": "fixture"}, outputs)
+        await executor.execute_async(p, uuid.uuid4().hex, {"client_id": "fixture", **(extra_data or {})}, valid[2])
         assert executor.success is expected_success, executor.status_messages
         return executor.history_result["outputs"]
 
@@ -162,6 +165,101 @@ async def checks(directory):
     await run(prompt(config()))
     assert "after" not in TRACE and any(name == "workflowx_stopped" for name, _ in server.events)
     print("PASS independent normal queue and cached StopX")
+
+    watched = config()
+    metadata = {controls.CAPTURE_METADATA: {"workflow": watched["workflow"],
+        "captures": [{"marker": "capture_marker", "source": "src", "source_type": "LoadImage"}]}}
+    watched["transfers"][0]["source_marker"] = "capture_marker"
+    await run(prompt(watched), extra_data=metadata)
+    states = [data for event, data in server.events if event == "workflowx_source_history"]
+    assert states and states[0]["history"]["count"] == 1
+    copied = next(data for event, data in server.events if event == "workflowx_image_transfer")
+    assert copied["completed_at"] == states[0]["history"]["updated_at"]
+    key = ("disposable-fixture", "capture_marker", "src", "LoadImage")
+    first_capture = controls.HISTORY.describe(key)["selected"]
+    p = prompt()
+    p["src"]["inputs"]["value"] = 99
+    history = await run(p, selected_outputs=["out"], extra_data=metadata)
+    state = controls.HISTORY.describe(key)
+    assert state["count"] == 2 and first_capture in state["captures"]
+    assert not any(name == "workflowx_image_transfer" for name, _ in server.events)
+    assert "control" not in history
+    print("PASS SourceX history captures before StopX and without a private output")
+
+    p["src"]["inputs"]["value"] = 100
+    publish = controls.HISTORY.publish
+    def unavailable(*args):
+        raise OSError("fixture history is unavailable")
+    controls.HISTORY.publish = unavailable
+    try:
+        await run(p, selected_outputs=["out"], extra_data=metadata)
+        assert "after" in TRACE
+        p = prompt(watched)
+        history = await run(p, extra_data=metadata)
+        assert history["control"]["workflowx_transfers"]
+        assert history["control"]["workflowx_stopped"] == "stop"
+        assert "after" not in TRACE
+    finally:
+        controls.HISTORY.publish = publish
+    assert controls.HISTORY.describe(key) == state
+
+    invalid = prompt()
+    invalid["bad"] = {"class_type": "LoadImage", "inputs": {"image": "missing-fixture.png"}}
+    invalid["out"]["inputs"]["image"] = ["bad", 0]
+    valid = await execution.validate_prompt("invalid-output", invalid, ["out"])
+    assert not valid[0] and not valid[2], valid
+    print("PASS history failures do not affect execution, transfer or StopX; invalid selected output is rejected")
+
+    uncached = execution.PromptExecutor(server, cache_type=execution.CacheType.NONE,
+                                       cache_args={"ram": 1, "ram_inactive": 1, "lru": 0})
+    isolated_id = uuid.uuid4().hex
+    await uncached.execute_async(prompt(), isolated_id, {"client_id": "fixture", **metadata}, ["out"])
+    assert uncached.success and controls.HISTORY.describe(key)["count"] == 3
+    print("PASS passive history captures with ComfyUI's cache disabled")
+
+    last_metadata = {controls.CAPTURE_METADATA: dict(metadata[controls.CAPTURE_METADATA], last_outputs=[{
+        "id": "pair", "source_marker": "capture_marker", "source": "src", "source_type": "LoadImage",
+        "target": "target", "target_type": "LoadImage", "mode": "last_output"}])}
+    p = prompt()
+    p["src"]["inputs"]["value"] = 101
+    history = await run(p, selected_outputs=["out"], extra_data=last_metadata)
+    last_image = history["workflowx_last_output"]["workflowx_transfers"][0]["image"]
+    events = [name for name, _ in server.events]
+    assert events.index("execution_success") < events.index("workflowx_image_transfer")
+    refiner = {"target": {"class_type": "LoadImage", "inputs": {
+        "image": f'{last_image["subfolder"]}/{last_image["name"]} [temp]'}},
+        "refiner": {"class_type": "FixtureOutput", "inputs": {"image": ["target", 0], "label": "refiner"}}}
+    for i in range(2):
+        refiner["refiner"]["inputs"]["label"] = f"refiner-{i}"
+        output = await run(refiner, selected_outputs=["refiner"], extra_data=last_metadata)
+        assert TRACE == [f"refiner-{i}"] and "workflowx_last_output" not in output
+
+    p = prompt({"workflow": watched["workflow"], "stops": ["stop"], "transfers": []})
+    p["src"]["inputs"]["value"] = 102
+    history = await run(p, extra_data=last_metadata)
+    assert history["control"]["workflowx_stopped"] == "stop"
+    assert history["control"]["workflowx_transfers"][0]["mode"] == "last_output"
+    p = prompt()
+    p["src"]["inputs"]["value"] = 103
+    p["out"]["inputs"]["label"] = "fixture failure"
+    history = await run(p, expected_success=False, extra_data=last_metadata)
+    assert "workflowx_last_output" not in history
+    assert not any(name == "workflowx_image_transfer" for name, _ in server.events)
+    print("PASS Last output delivers on success and at StopX; repeated refiners never run Stage 1")
+
+    bootstrap = config(stop=False, same=True)
+    bootstrap["transfers"][0].update(source="producer", source_type="PreviewImage")
+    p = prompt(bootstrap, same=True)
+    p["producer"] = {"class_type": "PreviewImage", "inputs": {"images": ["src", 0]}}
+    p["target"]["inputs"]["source_node"] = "producer"
+    history = await run(p, selected_outputs=["targetout"])
+    assert TRACE == ["source", "target_after"] or TRACE == ["target_after"], TRACE
+    assert history["control"]["workflowx_transfers"][0]["source"] == "producer"
+    p["producer"]["inputs"]["images"] = ["bad", 0]
+    p["bad"] = {"class_type": "LoadImage", "inputs": {"image": "missing-fixture.png"}}
+    invalid_relay = await execution.validate_prompt("invalid-relay", p, ["targetout"])
+    assert not invalid_relay[0] and not invalid_relay[2] and "bad" in invalid_relay[3]
+    print("PASS selective relay bootstraps via PreviewImage and rejects an invalid producer during validation")
 
     for kind in ("LoadImage", "WorkflowX_LoadImageX", "WorkflowX_LoadImageXAdv"):
         await run(prompt(config(stop=False, same=True), same=True, kind=kind))
@@ -198,8 +296,30 @@ async def checks(directory):
     p = prompt(config())
     p["async"] = {"class_type": "FixtureAsync", "inputs": {}}
     await run(p)
-    assert "async_started" in TRACE and "async_closed" in TRACE and "async_finished" not in TRACE, TRACE
-    print("PASS StopX cancels and awaits this job's pending async tasks")
+    assert "async_started" not in TRACE, TRACE
+    print("PASS StopX keeps independent async work from starting")
+
+    # A stage boundary bridged only by Image TargetX has no prompt link from
+    # StopX to the refiner. Its preloaded input must not make it run first.
+    for kind in ("LoadImage", "WorkflowX_LoadImageX", "WorkflowX_LoadImageXAdv"):
+        conf = config()
+        conf["transfers"][0]["target_type"] = kind
+        p = prompt(conf)
+        p["target"] = {"class_type": kind, "inputs": {"image": "original.png"}}
+        if kind.endswith("Adv"):
+            p["target"]["inputs"]["workflowx_state"] = json.dumps({"mode": "off"})
+        p["refiner"] = {"class_type": "FixtureOutput", "inputs": {"image": ["target", 0], "label": "refiner"}}
+        # A prompt edit invalidates the first stage while the refiner already has an image.
+        p["src"]["inputs"]["value"] += 1
+        history = await run(p)
+        assert "refiner" not in TRACE, TRACE
+        assert history["control"]["workflowx_stopped"] == "stop"
+        assert history["control"]["workflowx_transfers"][0]["target"] == "target"
+        assert p["target"]["inputs"]["image"] == "original.png"
+        del p["control"]  # Segment RunX omits stops and automatic transfers.
+        await run(p, selected_outputs=["refiner"])
+        assert TRACE == ["refiner"], TRACE
+    print("PASS edited normal queues stop before a disconnected refiner; selective refiner queues still run")
 
     # SaveImage/PreviewImage cache UI descriptors use the first produced file.
     Image.new("RGBA", (7, 5), (10, 20, 30, 80)).save(directory / "temp" / "saved.png")
@@ -235,6 +355,11 @@ with tempfile.TemporaryDirectory(prefix="workflowx-run-controls-") as temporary:
     folder_paths.set_output_directory(str(directory / "output"))
     folder_paths.set_temp_directory(str(directory / "temp"))
     Image.new("RGB", (2, 2), "red").save(directory / "input" / "original.png")
+    Image.new("RGB", (2, 2)).save(directory / "temp" / "transfer", format="PNG")
+    (directory / "input" / "broken.png").write_bytes(b"not an image")
+    assert source_history.check_loader_images(["original.png", "transfer [temp]", "deleted.png [temp]", "broken.png", "../outside.png"]) == [
+        "original.png", "transfer [temp]"]
+    print("PASS file check accepts valid annotated images and rejects expired or corrupt inputs")
     before = (directory / "input" / "original.png").read_bytes()
     asyncio.run(checks(directory))
     assert (directory / "input" / "original.png").read_bytes() == before
