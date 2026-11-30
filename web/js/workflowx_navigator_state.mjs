@@ -141,6 +141,25 @@ export function saveNavigatorSettings(graph, button, next) {
   return "";
 }
 
+export function syncNavigatorView(graph, source, { left, top, zoom }, { includeSingle = false } = {}) {
+  const key = navigatorTargetKey(navigatorSettings(source).target);
+  const group = navigatorGroups(graph).get(key);
+  if (!group?.buttons.includes(source) || (!includeSingle && group.buttons.length < 2)) return 0;
+  for (const button of group.buttons) {
+    button.properties[NAVIGATOR_SETTINGS] = { ...navigatorSettings(button), left, top, zoom };
+  }
+  return group.buttons.length - 1;
+}
+
+export function captureNavigatorView(bounds, canvas, origin = [0, 0]) {
+  const { scale, offset } = canvas;
+  return {
+    left: Number(((bounds[0] + offset[0]) * scale - origin[0]).toFixed(2)),
+    top: Number(((bounds[1] + offset[1]) * scale - origin[1]).toFixed(2)),
+    zoom: Number((scale * 100).toFixed(4)),
+  };
+}
+
 export function navigatorViewport(bounds, view, canvas, origin = [0, 0]) {
   const scale = Math.min(canvas.max_scale ?? Infinity,
     Math.max(canvas.min_scale ?? 0, view.zoom ? view.zoom / 100 : canvas.scale));

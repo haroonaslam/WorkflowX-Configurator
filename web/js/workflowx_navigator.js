@@ -3,10 +3,10 @@ import { graphGroups, graphNodes } from "./key_config_graph.mjs";
 import { installQuickGroupMenu } from "./workflowx_quick_group_menu.mjs?workflowx=4";
 import {
   DEFAULT_MARGIN, NAVIGATOR, NAVIGATOR_HEIGHT as HEIGHT, NAVIGATOR_SETTINGS, NAVIGATOR_WIDTH as WIDTH,
-  navigatorArrangement, navigatorGroups, navigatorPoints, navigatorSettings,
+  captureNavigatorView, navigatorArrangement, navigatorGroups, navigatorPoints, navigatorSettings,
   navigatorTargetBounds, navigatorTargetKey, navigatorTargetKind, navigatorTargets, navigatorViewport,
   removeNavigatorPoint, resolveNavigatorTarget, saveNavigatorPoint, saveNavigatorSettings, targetName, targetRef,
-  unavailableNavigatorShortcuts,
+  syncNavigatorView, unavailableNavigatorShortcuts,
 } from "./workflowx_navigator_state.mjs";
 
 let popup;
@@ -362,6 +362,7 @@ function openSettings(node, anchor) {
   const left = numberField(dimensions, "Left (px)", settings.left ?? DEFAULT_MARGIN);
   const top = numberField(dimensions, "Top (px)", settings.top ?? DEFAULT_MARGIN);
   const zoom = numberField(dimensions, "Zoom (%)", settings.zoom ?? "", 1);
+  for (const control of [left, top, zoom]) control.step = "any";
   zoom.placeholder = "Current";
   const useCurrent = button("Set to current zoom", null, () => {
     zoom.value = String(Math.round(app.canvas.ds.scale * 100));
@@ -372,6 +373,8 @@ function openSettings(node, anchor) {
   primaryLabel.className = "workflowx-navigator-primary";
   const status = document.createElement("div");
   status.setAttribute("role", "alert");
+  const syncStatus = document.createElement("div");
+  syncStatus.setAttribute("role", "status");
   const footer = document.createElement("div");
   footer.className = "workflowx-navigator-footer";
   const save = button("Save");
@@ -380,8 +383,28 @@ function openSettings(node, anchor) {
     form.hidePopover();
     duplicateButton(node);
   });
-  footer.append(duplicate, button("Cancel", null, () => form.hidePopover()), save);
-  form.append(status, footer);
+  const sync = button("Sync", "Sync padding and zoom to buttons that share this target", () => {
+    if (node.graph !== graph || app.canvas.graph !== graph || targetId !== navigatorTargetKey(navigatorSettings(node).target)) return;
+    if (![left, top, zoom].every((control) => control.reportValidity())) return;
+    const count = changeGraph(graph, () => syncNavigatorView(graph, node, readView()));
+    if (!count) return;
+    syncStatus.textContent = count === 1
+      ? "Synced padding and zoom to 1 other button."
+      : `Synced padding and zoom to ${count} other buttons.`;
+  });
+  const actions = document.createElement("div");
+  actions.className = "workflowx-navigator-view-actions";
+  actions.append(duplicate, sync);
+  footer.append(actions, button("Cancel", null, () => form.hidePopover()), save);
+  form.append(status, syncStatus, footer);
+
+  function readView() {
+    return {
+      left: left.value === "" ? DEFAULT_MARGIN : left.valueAsNumber,
+      top: top.value === "" ? DEFAULT_MARGIN : top.valueAsNumber,
+      zoom: zoom.value === "" ? null : zoom.valueAsNumber,
+    };
+  }
 
   function refreshChoices() {
     const query = search.value.trim().toLowerCase();
@@ -419,6 +442,7 @@ function openSettings(node, anchor) {
     }
     shortcut.value = group?.shortcut ?? "";
     const peers = group?.buttons.some((item) => item !== node) ?? false;
+    sync.disabled = !peers || !group.buttons.includes(node);
     primary.checked = !peers || group.view === node;
     primary.disabled = !peers;
   }
@@ -444,9 +468,7 @@ function openSettings(node, anchor) {
     }
     const next = {
       target: selected.ref, label: label.value.trim(), shortcut: shortcut.value,
-      left: left.value === "" ? DEFAULT_MARGIN : left.valueAsNumber,
-      top: top.value === "" ? DEFAULT_MARGIN : top.valueAsNumber,
-      zoom: zoom.value === "" ? null : zoom.valueAsNumber, primary: primary.checked,
+      ...readView(), primary: primary.checked,
     };
     const error = changeGraph(graph, () => {
       const result = saveNavigatorSettings(graph, node, next);
@@ -610,9 +632,13 @@ function menuForToolbar(anchor, fromManager = false) {
   const menu = document.createElement("div");
   menu.navigatorToolbar = true;
   menu.setAttribute("aria-label", "NavigatorX destinations");
+  const status = document.createElement("div");
+  status.setAttribute("role", "status");
   const groups = [...navigatorGroups(graph).values()].sort((a, b) => targetName(a.target).localeCompare(targetName(b.target)));
   if (!groups.length) menu.textContent = "No NavigatorX targets on this canvas.";
-  for (const { target, view, shortcut } of groups) {
+  for (const { target, ref, view, shortcut } of groups) {
+    const row = document.createElement("div");
+    row.className = "workflowx-navigator-destination";
     const entry = button("", null, () => {
       menu.hidePopover();
       jump(view);
@@ -626,13 +652,26 @@ function menuForToolbar(anchor, fromManager = false) {
       key.textContent = shortcut;
       entry.append(key);
     }
-    menu.append(entry);
+    const capture = button("⟳", `Sync current canvas view for ${title.textContent}`, () => {
+      const canvas = app.canvas;
+      if (canvas.graph !== graph) return;
+      const current = navigatorGroups(graph).get(navigatorTargetKey(ref));
+      if (!current) return;
+      const bounds = navigatorTargetBounds(current.target, current.ref);
+      const settings = captureNavigatorView(bounds, canvas.ds, visibleCanvasOrigin(canvas));
+      changeGraph(graph, () => syncNavigatorView(graph, current.view, settings, { includeSingle: true }));
+      status.textContent = `Saved current view for ${title.textContent}.`;
+    });
+    capture.className = "workflowx-navigator-capture";
+    row.append(entry, capture);
+    menu.append(row);
   }
   if (navigatorPoints(graph).length) {
     const manage = button("Manage canvas points…", null, () => manageCanvasPoints(anchor, graph));
     manage.className = "workflowx-navigator-manage";
     menu.append(manage);
   }
+  if (groups.length) menu.append(status);
   openPopup(anchor, graph, menu);
   menu.querySelector("button")?.focus({ preventScroll: true });
 }
@@ -712,10 +751,15 @@ function styles() {
     .workflowx-navigator-primary input { order:-1; }
     .workflowx-navigator-popup button { padding:4px 7px; }
     .workflowx-navigator-footer { display:flex; justify-content:flex-end; gap:6px; margin-top:8px; }
-    .workflowx-navigator-footer button:first-child { margin-right:auto; }
+    .workflowx-navigator-footer > :first-child { margin-right:auto; }
+    .workflowx-navigator-view-actions { display:flex; gap:6px; }
+    .workflowx-navigator-popup button:disabled { opacity:.5; cursor:default; }
     .workflowx-navigator-popup [role=alert] { color:var(--error-text,#ff9999); }
-    .workflowx-navigator-entry { display:flex; gap:12px; width:100%; justify-content:space-between; text-align:left; }
-    .workflowx-navigator-entry + .workflowx-navigator-entry { margin-top:3px; }
+    .workflowx-navigator-destination { display:flex; gap:4px; }
+    .workflowx-navigator-destination + .workflowx-navigator-destination { margin-top:3px; }
+    .workflowx-navigator-entry { display:flex; flex:1; gap:12px; min-width:0; justify-content:space-between; text-align:left; }
+    .workflowx-navigator-entry span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .workflowx-navigator-popup .workflowx-navigator-capture { flex:0 0 28px; padding:0; font-size:15px; }
     .workflowx-navigator-manage { display:block; width:100%; margin-top:8px; }
     .workflowx-navigator-point-row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
     .workflowx-navigator-point-row span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

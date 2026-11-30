@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  NAVIGATOR, NAVIGATOR_SETTINGS, navigatorArrangement, navigatorGroups, navigatorSettings,
+  NAVIGATOR, NAVIGATOR_SETTINGS, captureNavigatorView, navigatorArrangement, navigatorGroups, navigatorSettings,
   navigatorTargetBounds, navigatorTargetKey, navigatorTargets, navigatorViewport,
   removeNavigatorPoint, resolveNavigatorTarget, saveNavigatorPoint, saveNavigatorSettings, targetName, targetRef,
-  unavailableNavigatorShortcuts,
+  syncNavigatorView, unavailableNavigatorShortcuts,
 } from "../web/js/workflowx_navigator_state.mjs";
 
 test("NavigatorX arranges the given buttons with one canvas pixel between them", () => {
@@ -20,6 +20,32 @@ test("NavigatorX arranges the given buttons with one canvas pixel between them",
   assert.deepEqual(layout("grid", { rows: 2, columns: 2 }), [[2, 20, 100], [1, 169, 100], [3, 20, 129]]);
   assert.deepEqual(layout("grid", { rows: 1, columns: 3 }), [[2, 20, 100], [1, 169, 100], [3, 318, 100]]);
   assert.deepEqual(layout("grid", { rows: 1, columns: 2 }), []);
+});
+
+test("NavigatorX syncs view settings only amongst buttons sharing the saved target", () => {
+  const original = [
+    { target: { id: "1", type: "EmptyImage" }, label: "Preview", shortcut: "1", primary: true },
+    { target: { id: "1", type: "EmptyImage" }, label: "Close-up", shortcut: "1", primary: false },
+    { target: { pointId: "overview" }, label: "Overview", shortcut: "2", primary: false },
+  ];
+  const initialView = { left: 10, top: 15, zoom: 90 };
+  const buttons = original.map((settings, index) => ({
+    id: index + 2, type: NAVIGATOR, properties: { [NAVIGATOR_SETTINGS]: { ...settings, ...initialView } },
+  }));
+  const nested = { type: NAVIGATOR, properties: { [NAVIGATOR_SETTINGS]: { target: original[0].target, left: 100 } } };
+  const wrapper = { type: "Subgraph", properties: {}, subgraph: { nodes: [nested] } };
+  const graph = { nodes: [{ id: 1, type: "EmptyImage" }, ...buttons, wrapper] };
+  saveNavigatorPoint(graph, { id: "overview", name: "Overview", x: 10, y: 20 });
+  const view = { left: -12, top: 40, zoom: null };
+  assert.equal(syncNavigatorView(graph, buttons[0], view), 1);
+  assert.equal(syncNavigatorView(graph, buttons[2], view), 0);
+  assert.deepEqual(buttons.map(navigatorSettings), original.map((settings, index) => ({
+    ...settings, ...(index < 2 ? view : initialView),
+  })));
+  syncNavigatorView(graph, buttons[2], { left: -4, top: 18, zoom: 137.5 }, { includeSingle: true });
+  assert.deepEqual(navigatorSettings(buttons[2]), { ...original[2], left: -4, top: 18, zoom: 137.5 });
+  assert.equal(navigatorSettings(nested).left, 100);
+  assert.deepEqual(wrapper.properties, {});
 });
 
 test("NavigatorX shares a shortcut while preserving each button's view", () => {
@@ -60,6 +86,11 @@ test("NavigatorX applies screen-pixel margins at fixed or current zoom", () => {
   });
   assert.deepEqual(navigatorViewport(bounds, { left: -80, top: -40, zoom: 200 }, canvas, [56, 124]), {
     scale: 2, offset: [-412, -558],
+  });
+  const captured = captureNavigatorView(bounds, { scale: 1.375, offset: [-450, -550] }, [56, 124]);
+  assert.deepEqual(captured, { left: -124.75, top: -55.25, zoom: 137.5 });
+  assert.deepEqual(navigatorViewport(bounds, captured, canvas, [56, 124]), {
+    scale: 1.375, offset: [-450, -550],
   });
 });
 
