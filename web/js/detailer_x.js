@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { DETAILERS, REALISM, ORDER, applyVisibility, moveVisible, LABELS, MIN_WIDTH, PRESET_FIELDS, DETAILER_GEAR_TABS, presetValues, modified, applyPreset, customPreset, helpText, restore, serialize, rows, bodyHeight, minimumSize,profileStages,stageType,duplicatePass,defaultPassOrder,detailerNames,isDetailer,stage,labelFor,stageDescription,reconcileOutputSlots } from "./detailer_x_state.mjs?v=26";
+import { DETAILERS, REALISM, ORDER, applyVisibility, moveVisible, LABELS, MIN_WIDTH, PRESET_FIELDS, DETAILER_GEAR_TABS, presetValues, modified, applyPreset, customPreset, helpText, restore, serialize, rows, bodyHeight, minimumSize,profileStages,stageType,duplicatePass,defaultPassOrder,detailerNames,isDetailer,stage,labelFor,stageDescription,reconcileOutputSlots } from "./detailer_x_state.mjs?v=29";
 
 const TYPE="WorkflowX_DetailerX";
 let metadata;
@@ -33,6 +33,7 @@ const STYLE=`
 .dx-dialog header{padding:18px 20px 12px;border-bottom:1px solid #ffffff20}.dx-dialog h2{margin:0;font-size:18px}.dx-dialog p{margin:8px 0 0;color:#b9c5da;font-size:12px}
 .dx-body{padding:16px 20px;overflow:auto;overscroll-behavior:contain}.dx-field{display:grid;grid-template-columns:minmax(130px,1fr) minmax(160px,1.4fr);gap:12px;align-items:center;margin:0 0 12px}.dx-field>span{overflow-wrap:anywhere}.dx-field textarea{min-height:100px;resize:vertical;width:100%}
 .dx-field input:not([type=checkbox]),.dx-field select{width:100%}.dx-field input[type=checkbox]{width:18px;height:18px;justify-self:start}
+.dx-region-controls{display:flex;align-items:center;gap:8px;min-width:0}.dx-region-controls .dx-gear{flex:none}.dx-region-controls .dx-gear:disabled{opacity:.45;cursor:default}
 .dx-range{display:flex;align-items:center;gap:8px}.dx-range output{min-width:4ch;text-align:right;font-variant-numeric:tabular-nums}
 .dx-processor-list{display:grid}
 .dx-processor-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,28px);align-items:center;gap:12px;min-height:38px;padding:3px 4px;border-bottom:1px solid #80808026}
@@ -702,7 +703,7 @@ function field(section,key,object,onEdit){
   else if(key==="blend_strength"){
     const slider=el("div","dx-range"),readout=el("output");
     control=el("input");
-    const [min,max,step]=metadata.ranges.blend_strength;
+    const [min,max,step]=metadata.ranges[key];
     Object.assign(control,{type:"range",min,max,step,value:object[key]});
     const updateReadout=()=>{
       const percent=`${control.value}%`;
@@ -750,6 +751,39 @@ function presetGear(node){
   const builtin=(metadata.builtins||[]).find(p=>p.id===draft.id);
   footer.append(button(builtin?"Restore Built-in Defaults":"Reset to Saved Baseline",()=>{draft.values=Object.fromEntries(profileStages(state).map(id=>{const values=(builtin||baseline).values;return [id,structuredClone(values[id]||values[stageType(state,id)]||values.anything)];}));draft.family=(builtin||baseline).family;family.value=draft.family;populate();}),button("Cancel",()=>d.close()),button("Save As",()=>save(true)),button("Save and Apply",()=>save(false),"dx-primary"));
 }
+function maskGear(draft, region, trigger) {
+  trigger.focus();
+  const {d, form, body, footer} = dialog(`${region} mask settings`);
+  d.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    d.close();
+  });
+  const fields = [
+    ["confidence", "Detection confidence", 0, 1, 0.01, "Minimum confidence for a YOLO detection."],
+    ["iou", "Overlap threshold (IoU)", 0, 1, 0.01, "Overlap threshold for suppressing duplicate detections."],
+    ["grow", "Grow/shrink mask (px)", -100, 100, 1, "Positive values expand the selected region. Negative values contract it."],
+    ["feather", "Feather (px)", 0, undefined, 1, "Soften the adjusted boundary at the current pass resolution."],
+  ];
+  const controls = fields.map(([key, label, min, max, step, description]) => {
+    const row = el("label", "dx-field");
+    const control = el("input");
+    Object.assign(control, {type:"number", min, step, required:true, value:draft.region_masks[region][key]});
+    if (max !== undefined) control.max = max;
+    help(control, description);
+    row.append(el("span", "", label), control);
+    body.append(row);
+    return [key, control];
+  });
+  footer.append(button("Cancel", () => d.close()), button("Apply", () => {
+    if (!form.reportValidity()) return;
+    draft.region_masks[region] = Object.fromEntries(controls.map(([key, control]) => [key, control.valueAsNumber]));
+    d.close();
+  }, "dx-primary"));
+  controls[0][1].focus();
+}
+
 function gear(node,section){
   const kind=stageType(node._dx.state,section),pass=node._dx.state.passes?.[section];
   const source=stage(node._dx.state,section),draft=structuredClone(source),detailer=isDetailer(node._dx.state,section);
@@ -806,7 +840,7 @@ function gear(node,section){
     tabs.addEventListener("keydown",event=>{const current=node._dx.detailerSettingsTabs[section],index=DETAILER_GEAR_TABS.findIndex(tab=>tab.id===current);let next;if(event.key==="ArrowRight")next=(index+1)%DETAILER_GEAR_TABS.length;else if(event.key==="ArrowLeft")next=(index-1+DETAILER_GEAR_TABS.length)%DETAILER_GEAR_TABS.length;else if(event.key==="Home")next=0;else if(event.key==="End")next=DETAILER_GEAR_TABS.length-1;else return;event.preventDefault();show(DETAILER_GEAR_TABS[next].id,true);});
     body.append(tabs,panel);show(node._dx.detailerSettingsTabs[section]);
   }
-  function populate(){body.replaceChildren();if(detailer){detailerEditor();return;}if(node._dx.state.global_seed?.enabled&&Object.hasOwn(draft,"seed"))body.append(el("p","dx-help",`Global seed override is active (${node._dx.state.global_seed.mode}). Local seed values are retained but are not currently used.`));for(const key of Object.keys(draft)){if(key==="apply_to"||key==="mask_feather"||key==="enabled"||key==="label"||key==="catalog_id"||key==="class_labels"||key==="sam_strategy"||key==="sam_override"||key.startsWith("sam3_")||key==="mask_concept"||(kind==="dlss5"&&(key==="detail"||key==="color")))continue;if(kind==="dlss5"&&key==="enable_dlaa_reconstruction"&&!String(draft.upscaling_mode).startsWith("1x"))continue;if(key==="class_ids"){body.append(classSelector(draft));continue;}const refresh=kind==="dlss5"&&["upscaling_mode","enable_dlaa_reconstruction"].includes(key)?()=>populate():key==="detector"?()=>populate():undefined;const row=field(kind,key,draft,refresh);if(kind==="dlss5"&&key==="model_preset"&&String(draft.upscaling_mode).startsWith("1x")&&!draft.enable_dlaa_reconstruction){const control=row.querySelector("select,button,input");if(control)control.disabled=true;row.append(el("small","dx-help","Retained but inactive while 1x DLAA reconstruction is disabled."));}body.append(row);}if(kind==="dlss5"){const composite=el("fieldset"),legend=el("legend","","Post-composite");composite.append(legend,el("p","dx-section-note","These controls blend the completed DLSS result with the source after neural rendering. They are not additional DLSS model parameters."),field(kind,"detail",draft),field(kind,"color",draft));body.append(composite);}
+  function populate(){body.replaceChildren();if(detailer){detailerEditor();return;}if(node._dx.state.global_seed?.enabled&&Object.hasOwn(draft,"seed"))body.append(el("p","dx-help",`Global seed override is active (${node._dx.state.global_seed.mode}). Local seed values are retained but are not currently used.`));for(const key of Object.keys(draft)){if(key==="apply_to"||key==="region_masks"||key==="enabled"||key==="label"||key==="catalog_id"||key==="class_labels"||key==="sam_strategy"||key==="sam_override"||key.startsWith("sam3_")||key==="mask_concept"||(kind==="dlss5"&&(key==="detail"||key==="color")))continue;if(kind==="dlss5"&&key==="enable_dlaa_reconstruction"&&!String(draft.upscaling_mode).startsWith("1x"))continue;if(key==="class_ids"){body.append(classSelector(draft));continue;}const refresh=kind==="dlss5"&&["upscaling_mode","enable_dlaa_reconstruction"].includes(key)?()=>populate():key==="detector"?()=>populate():undefined;const row=field(kind,key,draft,refresh);if(kind==="dlss5"&&key==="model_preset"&&String(draft.upscaling_mode).startsWith("1x")&&!draft.enable_dlaa_reconstruction){const control=row.querySelector("select,button,input");if(control)control.disabled=true;row.append(el("small","dx-help","Retained but inactive while 1x DLAA reconstruction is disabled."));}body.append(row);}if(kind==="dlss5"){const composite=el("fieldset"),legend=el("legend","","Post-composite");composite.append(legend,el("p","dx-section-note","These controls blend the completed DLSS result with the source after neural rendering. They are not additional DLSS model parameters."),field(kind,"detail",draft),field(kind,"color",draft));body.append(composite);}
     if(kind==="temperature"){
       const presets=[[2000,"Candlelight"],[2700,"Warm Bulb"],[3200,"Tungsten"],[4000,"Warm White"],[5000,"Daylight"],[5500,"Flash"],[6500,"Neutral"],[7500,"Cloudy"],[9000,"Shade"]];
       const selector=el("select");selector.setAttribute("aria-label","Source temperature preset");
@@ -817,18 +851,23 @@ function gear(node,section){
       numeric.addEventListener('input',()=>selector.value='custom');body.prepend(selector);
     }
     if(REALISM.includes(kind)){
-      const region=field(kind,"apply_to",draft);
-      region.querySelector("select").addEventListener("change",populate);
-      body.append(region);
-      if(draft.apply_to!=="Whole image"){
-        const row=el("label","dx-field"),radius=el("input");
-        Object.assign(radius,{type:"number",min:0,step:1,required:true,value:draft.mask_feather});
-        radius.addEventListener("input",()=>{
-          if(radius.validity.valid)draft.mask_feather=radius.valueAsNumber;
-        });
-        row.append(el("span","","Feather (px)"),radius);
-        body.append(row);
-      }
+      const fieldRow = field(kind, "apply_to", draft);
+      const select = fieldRow.querySelector("select");
+      // Keep the gear outside the select's label so both are independent controls.
+      const row = el("div", "dx-field");
+      const controls = el("div", "dx-region-controls");
+      const maskButton = button("\u2699", () => maskGear(draft, draft.apply_to, maskButton), "dx-gear");
+      const updateGear = () => {
+        maskButton.disabled = draft.apply_to === "Whole image";
+        const label = maskButton.disabled ? "Mask settings" : `${draft.apply_to} mask settings`;
+        maskButton.setAttribute("aria-label", label);
+        help(maskButton, maskButton.disabled ? "Select Subject, Skin, or Background to adjust the mask." : label);
+      };
+      select.addEventListener("change", updateGear);
+      updateGear();
+      controls.append(select, maskButton);
+      row.append(fieldRow.firstElementChild, controls);
+      body.append(row);
     }
   }
   populate();

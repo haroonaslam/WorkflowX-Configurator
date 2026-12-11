@@ -65,11 +65,15 @@ for name, seed, denoise in (("face", 674025021604975, 0.15), ("breast", 10778588
         bbox_threshold=0.5, bbox_dilation=15, bbox_crop_factor=2.5, sam_threshold=0.93)
 DEFAULTS["breast"].update(class_ids=[0,1],class_labels=["breast_pair","breast_single"])
 
+MASK_REGIONS = ("Subject", "Skin", "Background")
+MASK_DEFAULTS = dict(confidence=0.25, iou=0.70, grow=0, feather=0)
+MASK_LIMITS = dict(confidence=(0, 1), iou=(0, 1), grow=(-100, 100), feather=(0, math.inf))
 for name in REALISM:
-    DEFAULTS[name].update(apply_to="Whole image", mask_feather=0)
+    DEFAULTS[name].update(apply_to="Whole image",
+                          region_masks={region: MASK_DEFAULTS.copy() for region in MASK_REGIONS})
 
 CHOICES = {
-    "apply_to": ["Whole image", "Subject", "Skin", "Background"],
+    "apply_to": ["Whole image", *MASK_REGIONS],
     "guidance_mode": ["incoming", "set", "disabled"],
     "prompt_mode": ["replace", "incoming", "concat"],
     "negative_prompt_mode": ["replace", "incoming", "concat"], "seed_mode": ["fixed", "random"],
@@ -129,7 +133,15 @@ def normalize_section(section, default, supplied):
     if not isinstance(supplied, dict):
         raise ValueError(f"Invalid {section} settings")
     for key, fallback in default.items():
-        v = supplied.get(key, fallback)
+        v = supplied.get(key, {} if key == "region_masks" else fallback)
+        if section == "highlights_shadows" and key not in supplied:
+            if key == "shadows":
+                v = supplied.get("shadow_lift", fallback)
+            elif key == "highlights" and "highlight_reduction" in supplied:
+                reduction = supplied["highlight_reduction"]
+                if type(reduction) not in (int, float):
+                    raise ValueError("Invalid DetailerX highlight_reduction")
+                v = -reduction
         # Early DetailerX builds exposed undocumented numeric NR preset
         # values 4-9. Current runtimes document only Default/#1/#2/#3;
         # migrate those old selections to the safe runtime default.
@@ -140,6 +152,26 @@ def normalize_section(section, default, supplied):
         if section == "dlss5" and key == "style" and str(v).startswith("off"):
             target["enabled"] = False
             v = "default"
+        if key == "region_masks":
+            if not isinstance(v, dict):
+                raise ValueError(f"Invalid DetailerX {section}.region_masks")
+            legacy_feather = supplied.get("mask_feather", 0)
+            target[key] = {}
+            for region, defaults in fallback.items():
+                saved = v.get(region, {"feather": legacy_feather})
+                if not isinstance(saved, dict):
+                    raise ValueError(f"Invalid DetailerX {section}.region_masks.{region}")
+                mask = {}
+                for control, default_value in defaults.items():
+                    value = saved.get(control, default_value)
+                    lo, hi = MASK_LIMITS[control]
+                    if (type(value) not in (int, float) or not math.isfinite(value)
+                            or not lo <= value <= hi
+                            or (type(default_value) is int and int(value) != value)):
+                        raise ValueError(f"Invalid DetailerX {section}.region_masks.{region}.{control}")
+                    mask[control] = int(value) if type(default_value) is int else value
+                target[key][region] = mask
+            continue
         if key == "sam_override":
             if not isinstance(v,dict): raise ValueError(f"Invalid DetailerX {section}.sam_override")
             override=copy.deepcopy(fallback)
@@ -160,8 +192,6 @@ def normalize_section(section, default, supplied):
             valid = type(v) in (int, float) and math.isfinite(v)
             if isinstance(fallback, int):
                 valid = valid and int(v) == v
-            if key == "mask_feather":
-                valid = valid and v >= 0
             if key in RANGES:
                 lo, hi, _ = RANGES[key]
                 valid = valid and lo <= v <= hi
@@ -252,6 +282,9 @@ def normalize(value, _preset=True):
         insert=order.index('foot')+1 if 'foot' in order else len(order)
         for name in reversed(('hair','anything')):
             if name not in order: order.insert(insert,name)
+    if isinstance(order, list) and "highlights_shadows" not in value and "highlights_shadows" not in order and "gamma" in order:
+        at = order.index("gamma") + 1
+        order = order[:at] + ["highlights_shadows"] + order[at:]
     passes = value.get("passes", {})
     if not isinstance(passes, dict):
         raise ValueError("Invalid DetailerX passes")

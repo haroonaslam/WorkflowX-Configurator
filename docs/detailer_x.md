@@ -12,7 +12,7 @@ Connect `detailer_masks` to **DetailerX Masks**. It browses enabled detailers in
 
 The toolbar gear opens tabbed node-wide settings: **Flow**, **Seed**, **Prompts**, **Detailers**, and **SAM**. Prompts contains optional node-wide positive and negative text shared by every enabled built-in, catalog, and custom detailer. **Enable Global Prompts** controls both polarities without deleting their saved text; blank fields are inactive even when enabled. Global prompts do not affect the upscaler, realism/finishing processors, or DLSS. Each detailer gear is split into **Prompt**, **Sampling**, **Region / Inpaint**, and **SAM**, and remembers its own last-open tab for the browser session. The SAM tab selects **Inherit global SAM**, **Detector only**, or **Override SAM**. A complete override owns its backend, checkpoint, device and loading preference while retaining that detailer's independent thresholds, mode and concept. Select SAM1 (ViT-B/L/H), SAM2.1 (Tiny/Small/Base+/Large), or a registered native ComfyUI SAM3.1 checkpoint.
 
-Hair and Anything are built-in rows and start disabled. **Additional Detailers** in Node Settings opens the concept catalog and can create unlimited UUID-backed custom detailers. A new custom row asks for a display name, copies the current Anything settings, appears visible and starts disabled. Duplicate names and concepts are supported because identity is independent of the label. Hidden custom rows remain available for re-showing; deletion permanently removes only that custom instance. A catalog concept appears once even when several compatible checkpoints exist; choose the checkpoint in its gear. Multi-class YOLO results are filtered by saved class IDs and labels, keeping segmentation masks aligned with their detections. The Anus catalog detailer defaults to `sexual_elements_yolo11m.pt`, its `Asshole` class, native proposal behavior, a tight region/mask configuration, and a constrained replacement prompt; model-profile sampling values still come from the selected preset. Detector selectors show companion TXT information on hover; uncatalogued ComfyUI models are inspected only when selected.
+Hair and Anything are built-in rows and start disabled. **Additional Detailers** in Node Settings opens the concept catalog and can create unlimited UUID-backed custom detailers. A new custom row asks for a display name, copies the current Anything settings, appears visible and starts disabled. Duplicate names and concepts are supported because identity is independent of the label. Hidden custom rows remain available for re-showing; deletion permanently removes only that custom instance. A catalog concept appears once even when several compatible checkpoints exist; choose the checkpoint in its gear. Multi-class YOLO results are filtered by saved class IDs and labels, keeping segmentation masks aligned with their detections. The Anus catalog detailer defaults to `sexual_elements_yolo11m.pt`, its `Asshole` class, native proposal behavior, a tight region/mask configuration, and a constrained replacement prompt; model-profile sampling values still come from the selected preset. Detector selectors show companion TXT information on hover; select an uncatalogued ComfyUI model to inspect it individually, or use **Refresh Detector Mappings** to scan installed checkpoints.
 
 Every detailer gear includes **Detector proposal**. **Native** preserves the shaped mask from a SEGM checkpoint and uses a rectangle for ordinary BBOX checkpoints. **Bounding box** forces a solid rectangle from every detection before `bbox_dilation`, including detections from SEGM checkpoints. This gives small targets more editable context without changing the detector checkpoint; the effective rectangle is also shown in DetailerX Masks. Fully text-guided SAM3 ignores this setting because it bypasses Ultralytics.
 
@@ -20,9 +20,36 @@ With SAM3.1, each detailer offers **Refine detector**, **Hybrid**, **BBox contro
 
 All controls serialize in the `settings` JSON input (schema version 8), including node-wide global prompts and their enable state, dynamic detailers, local positive and negative prompts, per-detailer SAM policy/overrides, class filters, visibility, full order, seeds, model identifiers and the selected preset snapshot. Versions 1–6 migrate with blank global prompts; version 7 migrates global prompts as enabled, preserving existing output exactly. Versions 1–5 also migrate with local negative prompting set to **Incoming** and blank text. Earlier SAM, Hair, Anything and realism migrations remain intact. Backend validation disables hidden processors even for API calls. Internal identifiers start with `internal:`; selectors also expose `comfy:` model locations. API callers can omit fields to receive defaults. Unsupported versions and invalid values produce validation errors.
 
+## Repeat a processor pass
+
+Open **Node Settings → Detailers → Visible processors** and click **+** beside the stage you want to repeat. The numbered copy appears immediately after its source, with independent settings. Click **Apply**, enable the copy on the node, and drag it to the point where it should run. Each enabled pass receives the cumulative output of the preceding stages. Use **DetailerX Preview** to compare the result before and after the second pass. To remove a copy, click its **−** in Node Settings and apply.
+
+For example, run one colour correction over the whole image and a second one over skin. Model presets also apply sampling settings to copied detailers, including disabled copies.
+
+## Regional mask settings
+
+Open the finishing pass gear and choose **Subject**, **Skin**, or **Background** under **Apply to**. Click the gear beside the selector to edit that region's mask. Each pass remembers separate settings for all three regions. **Whole image** bypasses mask detection.
+
+| Control | Default | Effect |
+| --- | --- | --- |
+| Detection confidence | 0.25 | Minimum confidence for a detection, from 0 to 1. Raise it to exclude weaker matches. |
+| Overlap threshold (IoU) | 0.70 | Overlap allowed between detections, from 0 to 1. Lower values suppress overlapping detections more aggressively. |
+| Grow/shrink mask (px) | 0 | Enter −100 to +100 pixels. Positive values expand the selected region. Negative values contract it. |
+| Feather (px) | 0 | Softens the adjusted boundary at the current pass resolution. Zero keeps the edge sharp. |
+
+Subject combines detected person masks. Skin combines detected skin masks. Background inverts the combined person mask before applying grow/shrink and feather. If the detector finds nothing, that frame passes through, including in Background mode. Older workflows carry their saved feather value into each region.
+
+Click **Apply** in the mask dialog to update the pass draft, then **Apply** in the pass settings to save it.
+
+## Detector mappings
+
+Under **Node Settings → Detailers**, choose **Refresh Detector Mappings** after installing a detector. The scan reports inspected, reused, and skipped checkpoints. Open **Edit Detector Mappings**, select the processor concept and checkpoint, choose the classes it should use, and click **Save Mappings**. These mappings are shared across DetailerX nodes on the server. **Use Automatic Mapping** restores the automatic choice for that entry when saved.
+
 ## Additional finishing processors
 
-RGB, Gamma, Color Balance, Kelvin White Balance, Lens Optic Axis, Pixel Perturb, Neural Grain, LUT, Camera Simulator and Multi-Compression start hidden and disabled. Each has its own gear settings. LUTs can come from internal assets or installed LayerStyle LUT folders, without loading that node pack. Camera and compression perform JPEG roundtrips in memory; they do not save JPEG files. Original alpha is retained.
+RGB, Gamma, Highlights / Shadows, Color Balance, Kelvin White Balance, Lens Optic Axis, Pixel Perturb, Neural Grain, LUT, Camera Simulator and Multi-Compression start hidden and disabled. Each has its own gear settings. LUTs can come from internal assets or installed LayerStyle LUT folders, without loading that node pack. Camera and compression perform JPEG roundtrips in memory; they do not save JPEG files. Original alpha is retained.
+
+**Highlights / Shadows** has separate **Shadows** and **Highlights** number fields from −100 to +100. Negative values darken the selected tones, positive values brighten them, and 0 is neutral. For example, set Shadows to +25 and Highlights to −20 to lift dark detail and soften bright areas. Both adjustments fade to neutral at middle gray. To soften highlights on skin, select **Skin** under **Apply to**, leave **Shadows** at 0, and enter a negative **Highlights** value. Adjust the skin mask with the adjacent gear. [Regional mask settings](#regional-mask-settings)
 
 Kelvin White Balance corrects a specified source illuminant toward neutral 6500 K: low source temperatures cool the image. 6500 K is an exact no-op. It uses a Kang CCT white-point approximation and Bradford adaptation in linear-light RGB, relative to 6500 K; it is not automatic white balance or tint correction.
 

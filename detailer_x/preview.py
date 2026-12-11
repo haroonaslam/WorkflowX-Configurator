@@ -26,6 +26,7 @@ STAGE_LABELS = {
     "sharpen": "Lucy Sharpen",
     "rgb": "RGB",
     "gamma": "Gamma",
+    "highlights_shadows": "Highlights / Shadows",
     "color_balance": "Color Balance",
     "temperature": "Kelvin White Balance",
     "lens": "Lens Optic Axis",

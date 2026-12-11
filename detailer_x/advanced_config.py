@@ -2,6 +2,7 @@
 ADVANCED = {
     'rgb': dict(enabled=False, R=0, G=0, B=0),
     'gamma': dict(enabled=False, gamma=1.0),
+    'highlights_shadows': dict(enabled=False, shadows=0, highlights=0),
     'color_balance': dict(enabled=False, adjust_type='midtones', cyan_red=0.0, magenta_green=0.0, yellow_blue=0.0, preserve_luminosity=True),
     'temperature': dict(enabled=False, kelvin=6500),
     'lens': dict(enabled=False, lens_shape='circle', lens_edge='around', lens_curvy=1.0, lens_zoom=1.0, lens_aperture=.5, blur_intensity=2),
@@ -13,6 +14,7 @@ ADVANCED = {
 }
 CHOICES = {'adjust_type':['shadows','midtones','highlights'], 'lens_shape':['circle','square','rectangle','corners'], 'lens_edge':['around','symmetric'], 'color_space':['linear','log']}
 RANGES = {'R':(-255,255,1),'G':(-255,255,1),'B':(-255,255,1),'gamma':(.1,10,.01),
+    'shadows':(-100,100,1),'highlights':(-100,100,1),
     'cyan_red':(-100,100,1),'magenta_green':(-100,100,1),'yellow_blue':(-100,100,1),
     'kelvin':(2000,12000,1),'lens_curvy':(0,15,.1),'lens_zoom':(-15,15,.1),'lens_aperture':(0,10,.1),'blur_intensity':(2,100,2),
     'magnitude':(0,.05,.001),'grain_size':(.01,.8,.01),'strength':(0,2,.01),'lut_strength':(0,100,1),

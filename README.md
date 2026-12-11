@@ -295,6 +295,8 @@ WorkflowX supports natural or structured prompting from images and text, then pr
 
 ![Unified Autoprompter X](docs/images/workflowx-unified-autoprompter-x.png)
 
+The **ID Ex Prompt** profile writes shots for separately supplied character identity or anchored edits to existing images. [ID Ex Prompt guide](docs/UNIFIED_AUTOPROMPTER_X.md#id-ex-prompt)
+
 **Node ID / category:** `UnifiedAutoprompterX` · `WorkflowX/Prompting`
 
 | Inputs and widgets | Type | Required | Behavior |
@@ -405,6 +407,8 @@ Use the same image for face detection and VAE Encode. Retain FaceX accepts stand
 
 **Node ID and category** — `WorkflowX_SizesX` · `WorkflowX/Utilities`
 
+New nodes open at 200 canvas units wide and resize down to 150. Narrow nodes show **P / L** for orientation. Each settings tab remembers its list, favourites, order, and selected row. The workflow also saves the node's width and height.
+
 Choose a megapixel target and type an aspect ratio in the gear menu. One MP is 1024 × 1024 pixels. Portrait and Landscape flip every preset. Hover a row to see its output after snapping. Exact size accepts pixel dimensions. Connect **width**, **height**, or the batched empty **latent** to your workflow. See the [Sizes X recipe](examples/README.md#sizes-x).
 
 In **Aspect ratios**, add ratios in settings and choose each row's MP target on the node. Click a ratio to select it for output. MP targets sync across portrait and landscape by default. Turn off **Sync MP between portrait and landscape** to set each orientation separately.
@@ -418,6 +422,8 @@ Protect selected regions during latent refinement. Feed the same image to **orig
 **Face** uses the Retain FaceX detector. **Auto** uses local YOLO segmentation for **Subject (Person)** and **Skin**, with SAM3 as the fallback. **Head** combines SAM3 head detections with hair masks from YOLO or SAM3. **Custom** takes a short SAM3 label such as `eyeglasses`, `dog`, or `backpack`. Install a compatible SAM3 checkpoint with its text encoder in `ComfyUI/models/checkpoints`. Selecting a checkpoint explicitly uses SAM3 for presets other than Face. See the [RetainX recipe](examples/README.md#retainx).
 
 ### DetailerX, Preview, and Masks
+
+Use **Node Settings → Detailers** to duplicate a processor pass or edit detector-to-class mappings. **Highlights / Shadows** has independent signed number fields (−100 to +100). For example, Shadows +25 lifts dark tones and Highlights −20 dims bright tones. Finishing passes can target the whole image, subject, skin, or background. Each regional mask has its own confidence, overlap threshold, grow/shrink, and feather controls in the gear beside **Apply to**. [Regional mask settings](docs/detailer_x.md#regional-mask-settings) [Repeat a processor pass](docs/detailer_x.md#repeat-a-processor-pass) · [Detector mappings](docs/detailer_x.md#detector-mappings)
 
 **Node IDs / category:** `WorkflowX_DetailerX`, `WorkflowX_DetailerXPreview`, `WorkflowX_DetailerXMasks` · `WorkflowX/Image`
 
@@ -768,7 +774,7 @@ See the [Quick controls recipe](examples/README.md#quick-controls).
 
 WorkflowX Configurator is built for the [ComfyUI](https://github.com/Comfy-Org/ComfyUI) ecosystem and benefits from the ideas, conventions, and open work shared across its custom-node community. The project as a whole, not only the nodes named below, reflects that wider ecosystem. Particular thanks go to:
 
-- [ComfyUI-Pixaroma](https://gitlab.com/pixaroma/comfyui-pixaroma) for UI inspiration and the adjustment behavior adapted for Image Compare Edit X.
+- [ComfyUI-Pixaroma](https://gitlab.com/pixaroma/comfyui-pixaroma) for Sizes Pixaroma, the basis for Sizes X, and for the adjustment behavior adapted for Image Compare Edit X. [Sizes Pixaroma MIT license](vendor/Sizes-Pixaroma-LICENSE.txt)
 - [ComfyUI-Curve](https://github.com/aiaiaikkk/ComfyUI-Curve) for the curve-editor interaction model adapted for Image Compare Edit X.
 - [ComfyUI-Lora-Manager](https://github.com/willmiao/ComfyUI-Lora-Manager) for the metadata, preview, and model-library APIs with which LoraX interoperates, and for helping establish the visual LoRA-management patterns LoraX develops further.
 - [llama.cpp](https://github.com/ggml-org/llama.cpp), [Ollama](https://github.com/ollama/ollama), and the prompting guidance published across supported model ecosystems, which informed Unified Autoprompter X's local and provider-backed prompt workflow.

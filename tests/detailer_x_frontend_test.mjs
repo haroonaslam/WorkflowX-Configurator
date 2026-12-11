@@ -4,6 +4,28 @@ import {readFile} from "node:fs/promises";
 import * as stateModule from "../web/js/detailer_x_state.mjs";
 import {restore,serialize,rows,minimumSize,bodyHeight,MIN_WIDTH,reconcileOutputSlots} from "../web/js/detailer_x_state.mjs";
 const defaults={version:1,cache_epoch:0,ui:{realism_collapsed:false},face:{denoise:.15,enabled:true},sam:{model:"internal:sams/model.pth",device:"Prefer GPU"}};
+
+test("legacy feather migrates and region settings survive save, reopen, and duplication", () => {
+  const mask = {confidence:0.25, iou:0.7, grow:0, feather:0};
+  const region_masks = Object.fromEntries(["Skin","Subject","Background"].map(region => [region, {...mask}]));
+  const engineDefaults = {...defaults, rgb:{enabled:true, apply_to:"Whole image", region_masks}};
+  const id = "pass:legacy";
+  const legacy = {
+    version:8, rgb:{apply_to:"Skin", mask_feather:8},
+    order:[...stateModule.ORDER,id],
+    passes:{[id]:{type:"rgb",origin:"rgb",label:"RGB 2",settings:{apply_to:"Background",mask_feather:4}}},
+  };
+  const state = restore(legacy, engineDefaults);
+  assert.deepEqual(Object.values(state.rgb.region_masks), Array(3).fill({...mask, feather:8}));
+  assert.deepEqual(Object.values(state.passes[id].settings.region_masks), Array(3).fill({...mask, feather:4}));
+  const copy = stateModule.duplicatePass(state,"rgb");
+  state.passes[copy].settings.region_masks.Background.grow = -9;
+  const reopened = restore(serialize(state), engineDefaults);
+  assert.deepEqual(reopened.passes[copy].settings.region_masks.Background, {...mask, feather:8, grow:-9});
+  assert.deepEqual(reopened.passes[copy].settings.region_masks.Subject, {...mask, feather:8});
+  assert.deepEqual(reopened.rgb.region_masks.Background, {...mask, feather:8});
+  assert.deepEqual(engineDefaults.rgb.region_masks.Background, mask);
+});
 async function entryHarness(fetchApi){
   const source=await readFile(new URL("../web/js/detailer_x.js",import.meta.url),"utf8");
   const store=new Map(),storage={getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),key:i=>[...store.keys()][i],get length(){return store.size;}};

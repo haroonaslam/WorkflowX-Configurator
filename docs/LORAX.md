@@ -2,6 +2,8 @@
 
 LoraX applies an ordered LoRA stack to a required model and an optional CLIP input.
 
+Hover over a video preview in the picker to play it muted on a loop. Moving the pointer away pauses it. The picker supports MP4, WebM, and MOV when the browser supports the file's codec. This includes videos served by LoRA Manager through its preview endpoint.
+
 ![LoraX and Unload Models By Type](images/workflowx-lorax-unload.png)
 
 Use the node buttons to add, remove, reorder, search, and refresh LoRA rows. Each populated row stores the installed LoRA filename plus model and CLIP strengths. Rows execute top-to-bottom, so order can affect the result. Empty rows are ignored and missing files are reported.

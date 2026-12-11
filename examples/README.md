@@ -32,7 +32,9 @@ See [Prompt AssemblerX Advanced](../README.md#prompt-assemblerx-advanced) for Mi
 
 ## Sizes X
 
-Open the gear, choose **4MP**, type **3:4**, and set snap to **64**. In Portrait the row outputs **1792 × 2368**. In Landscape it outputs **2368 × 1792**. Connect **latent** to a KSampler or use **width** and **height** with a model-specific latent node. Star the row in settings to mark it as a favourite.
+Open the gear, select **Size presets**, choose **4MP**, type **3:4**, and click **+ Add size**. Set snap to **64**. In Portrait the row outputs **1792 × 2368**. In Landscape it outputs **2368 × 1792**. Connect **latent** to a KSampler or use **width** and **height** with a model-specific latent node. Star the row in settings to mark it as a favourite.
+
+For **Aspect ratios** mode, open the second settings tab and add `4:5` and `2:3`. On the node, choose **4MP** beside `4:5` and click the ratio to select it. Landscape shows `5:4` with the same MP. To keep `4:5` at 4MP and `5:4` at 2MP, turn off **Sync MP between portrait and landscape**, switch to Landscape, and set that row to **2MP**. Re-enabling sync copies each row's currently displayed MP to both orientations.
 
 ## RetainX
 

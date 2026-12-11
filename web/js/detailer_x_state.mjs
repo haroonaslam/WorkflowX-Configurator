@@ -1,8 +1,8 @@
 export const OUTPUT_DETAILERS = ["face", "breast", "pussy", "hand", "foot"];
 export const DETAILERS = [...OUTPUT_DETAILERS,"hair","anything"];
-export {helpText} from "./detailer_x_help.mjs?v=14";
+export {helpText} from "./detailer_x_help.mjs?v=16";
 export const LEGACY_REALISM = ["brightness", "grain", "hsv", "levels", "sharpen"];
-export const ADVANCED = ["rgb","gamma","color_balance","temperature","lens","pixel_perturb","neural_grain","lut","camera","compression"];
+export const ADVANCED = ["rgb","gamma","highlights_shadows","color_balance","temperature","lens","pixel_perturb","neural_grain","lut","camera","compression"];
 export const REALISM = [...LEGACY_REALISM,...ADVANCED];
 export const ORDER = ["upscaler",...DETAILERS,...REALISM,"dlss5"];
 export const MIN_WIDTH = 520;
@@ -86,7 +86,7 @@ export function applyPreset(state,preset) {
 }
 export function customPreset(state) { return {id:"custom",label:"Custom",family:"custom",revision:1,values:presetValues(state)}; }
 export const LABELS = {upscaler:"Upscaler", face:"Face detailer", breast:"Breast detailer", pussy:"Pussy detailer", hand:"Hand detailer", foot:"Foot detailer",hair:"Hair detailer",anything:"Anything detailer", realism:"Realism helpers", brightness:"Brightness / Contrast", grain:"Grain", hsv:"HSV", levels:"Levels", sharpen:"Lucy Sharpen", dlss5:"DLSS5"};
-Object.assign(LABELS,{rgb:"RGB",gamma:"Gamma",color_balance:"Color Balance",temperature:"Kelvin White Balance",lens:"Lens Optic Axis",pixel_perturb:"Pixel Perturb",neural_grain:"Neural Grain",lut:"LUT",camera:"Camera Simulator",compression:"Multi-Compression"});
+Object.assign(LABELS,{rgb:"RGB",gamma:"Gamma",highlights_shadows:"Highlights / Shadows",color_balance:"Color Balance",temperature:"Kelvin White Balance",lens:"Lens Optic Axis",pixel_perturb:"Pixel Perturb",neural_grain:"Neural Grain",lut:"LUT",camera:"Camera Simulator",compression:"Multi-Compression"});
 const STAGE_DESCRIPTIONS = {
   face: "Finds faces and redraws those regions to refine facial features.",
   breast: "Finds breasts and redraws those regions to refine their shape and detail.",
@@ -102,6 +102,7 @@ const STAGE_DESCRIPTIONS = {
   levels: "Adjusts how dark the shadows are, how bright the highlights are, and how light or dark the midtones look.",
   sharpen: "Makes edges and fine textures look sharper.",
   rgb: "Adds or removes red, green, or blue across the image.",
+  highlights_shadows: "Lift dark areas and reduce bright areas independently.",
   gamma: "Lightens or darkens the midtones while keeping pure black and white fixed.",
   color_balance: "Shifts the color of the shadows, midtones, or highlights.",
   temperature: "Corrects a warm or cool color cast based on the lighting temperature you choose.",
@@ -134,6 +135,13 @@ export function moveVisible(state,name,target){
   visible.splice(from,1);visible.splice(to,0,name);
   let i=0;state.order=state.order.map(n=>state.visible[n]?visible[i++]:n);
 }
+function signedTones(saved) {
+  const {shadow_lift, highlight_reduction, ...settings} = saved || {};
+  settings.shadows ??= shadow_lift ?? 0;
+  settings.highlights ??= highlight_reduction ? -highlight_reduction : 0;
+  return settings;
+}
+
 export function restore(value, defaults, catalog=[]) {
   const input = typeof value === "string" ? JSON.parse(value || "{}") : value || {};
   if (input.version != null && ![1,2,3,4,5,6,7,8].includes(input.version)) throw new Error("Unsupported DetailerX configuration version");
@@ -155,7 +163,26 @@ export function restore(value, defaults, catalog=[]) {
   }));
   result.order=[...(input.order||ORDER)];
   if((input.version||1)<4){result.order=result.order.filter(n=>ORDER.includes(n));const at=Math.max(0,result.order.indexOf("foot")+1);for(const n of ["anything","hair"])if(!result.order.includes(n))result.order.splice(at,0,n);}
+  if (!Object.hasOwn(input, "highlights_shadows") && !result.order.includes("highlights_shadows") && result.order.includes("gamma")) {
+    result.order.splice(result.order.indexOf("gamma") + 1, 0, "highlights_shadows");
+  }
   result.passes=structuredClone(input.passes||{});
+  if (defaults.highlights_shadows) {
+    result.highlights_shadows = {...defaults.highlights_shadows, ...signedTones(input.highlights_shadows)};
+    for (const pass of Object.values(result.passes)) {
+      if (pass.type === "highlights_shadows") pass.settings = signedTones(pass.settings);
+    }
+  }
+  for (const [target, fallback, saved] of [
+    ...REALISM.map(kind => [result[kind], defaults[kind], input[kind]]),
+    ...Object.values(result.passes).map(pass => [pass.settings, defaults[pass.type], pass.settings]),
+  ]) {
+    if (!target || !fallback?.region_masks) continue;
+    target.region_masks = Object.fromEntries(Object.entries(fallback.region_masks).map(([region, settings]) => [
+      region, {...settings, ...(saved?.region_masks?.[region] ?? {feather: saved?.mask_feather ?? settings.feather})},
+    ]));
+    delete target.mask_feather;
+  }
   const expected=[...ORDER,...Object.keys(result.extra_detailers),...Object.keys(result.passes)];
   if(result.order.length!==expected.length||new Set(result.order).size!==expected.length||result.order.some(n=>!expected.includes(n)))throw new Error("Invalid processor order");
   result.visible={...Object.fromEntries(ORDER.map(n=>[n,!ADVANCED.includes(n)])),...Object.fromEntries(Object.keys(result.extra_detailers).map(n=>[n,false])),...input.visible};

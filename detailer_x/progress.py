@@ -31,7 +31,7 @@ LABELS = dict(upscaler="Upscaler", face="Face detailer", breast="Breast detailer
               brightness="Realism: brightness / contrast / saturation", grain="Realism: grain",
               hsv="Realism: HSV", levels="Realism: levels", sharpen="Realism: Lucy sharpen",
               dlss5="DLSS5", prepare="Preparing", complete="Complete", preset="Preset warning")
-LABELS.update(rgb="RGB", gamma="Gamma", color_balance="Color Balance", temperature="Kelvin White Balance",
+LABELS.update(rgb="RGB", gamma="Gamma", highlights_shadows="Highlights / Shadows", color_balance="Color Balance", temperature="Kelvin White Balance",
               lens="Lens Optic Axis", pixel_perturb="Pixel Perturb", neural_grain="Neural Grain",
               lut="LUT", camera="Camera Simulator", compression="Multi-Compression")
 

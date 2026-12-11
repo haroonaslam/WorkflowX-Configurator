@@ -40,6 +40,7 @@ Built-in support:
 | Profiles | Supported generation types | Default |
 | --- | --- | --- |
 | Image profiles | Text to Image, Image to Image | Text to Image |
+| ID Ex Prompt | Text to Image, Image to Image; JSON or Natural output | Text to Image, JSON |
 | MOSS-Image, FIBO 2 | Text to Image, Image to Image; Natural and JSON output; optional negative prompts | Text to Image |
 | Qwen Image 2.1 | Text to Image, Image to Image; Natural output only; optional negative prompt | Text to Image |
 | MiniMax H3 Image | Text to Image, Image to Image; Natural or JSON; exclusions stay inside the positive prompt | Text to Image |
@@ -49,6 +50,10 @@ Built-in support:
 | MiniMax H3 Alternate | Text to Video, First Frame, First–Last Frame, Reference to Video | Text to Video |
 
 Connected images are sent to the authoring LLM in socket order. A path's editable canonical reference-usage block defines their role: for example, First–Last Frame treats the first two as boundary frames, while Reference to Video assigns bounded authority. If no image is attached, the corresponding no-image block tells the LLM to derive only the reference assumptions explicitly present in the user's description. For text-only downstream paths, connected media remains authoring guidance: the LLM combines visible evidence with the user's description to infer intent without emitting reference commentary or implying that the downstream generator receives the media.
+
+### ID Ex Prompt
+
+Selecting this profile starts in **Text to Image** with **JSON** output. Use this path to author a shot for a character whose identity and body details are supplied separately. Describe the action, framing, wardrobe, expression, and surroundings. Choose **Image to Image** to describe changes to an existing image. With multiple connected images, the editing instructions use numbered anchors such as `<Picture 1>` to identify the image each change refers to. Both paths support JSON and Natural output and leave the separate negative prompt empty.
 
 ### MiniMax H3 Image
 

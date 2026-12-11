@@ -145,6 +145,19 @@ def neural(rgb,s,seed):
     finally: model.to('cpu')
 
 
+def highlights_shadows(rgb, shadows, highlights):
+    if not (shadows or highlights):
+        return rgb
+    luma = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    # Smoothstep fades each adjustment to zero at middle gray. Blend toward
+    # white or black by at most 20% to keep the full-strength curve monotonic.
+    distance = np.abs(2 * luma - 1).clip(0, 1)
+    weight = (distance ** 2 * (3 - 2 * distance))[..., None] * 0.002
+    amount = np.where(luma[..., None] < 0.5, np.float32(shadows), np.float32(highlights))
+    delta = amount * np.where(amount >= 0, 1 - rgb, rgb)
+    return rgb + weight * delta
+
+
 def process(image,name,s):
     from .processing import cancelled
     from .progress import report
@@ -156,6 +169,7 @@ def process(image,name,s):
         a=u8(rgb*255);seed=s.get('seed',0)+index
         if name=='rgb':out=u8(a.astype(np.float32)+[s['R'],s['G'],s['B']])/255
         elif name=='gamma':out=np.round((a/255.)**s['gamma']*255).astype(np.uint8)/255
+        elif name=='highlights_shadows':out=highlights_shadows(rgb,s['shadows'],s['highlights'])
         elif name=='color_balance':out=balance(rgb,s)
         elif name=='temperature':out=kelvin(rgb,s['kelvin'])
         elif name=='lens':out=lens(rgb,s)
