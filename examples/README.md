@@ -30,6 +30,16 @@ See [Prompt AssemblerX Advanced](../README.md#prompt-assemblerx-advanced) for Mi
 2. Connect **VAE Encode → LATENT** to **Retain FaceX → latent** and send its **latent** output to the existing refiner sampler.
 3. Connect **face_protection_mask** through **Convert Mask to Image** to **Preview Image**. White shows the strongest protection. Increase **Face margin** if the mask misses part of the face, or adjust **Feather** to change the transition. The same wiring works with Qwen or Krea workflows that use a single-frame five-dimensional latent.
 
+## Sizes X
+
+Open the gear, choose **4MP**, type **3:4**, and set snap to **64**. In Portrait the row outputs **1792 × 2368**. In Landscape it outputs **2368 × 1792**. Connect **latent** to a KSampler or use **width** and **height** with a model-specific latent node. Star the row in settings to mark it as a favourite.
+
+## RetainX
+
+1. Connect the same image to **VAE Encode** and **RetainX → original_image**, then connect the encoded latent to **RetainX → latent**.
+2. Choose **Head** to retain the head and hair, or **Skin** to retain visible skin while allowing other regions to be refined.
+3. Connect **protection_mask** through **Convert Mask to Image** to **Preview Image**. Inspect the white areas, then connect the protected **latent** to the refiner sampler.
+
 ## ImageX Source
 
 For a two-stage workflow, wire Stage 1 through **ImageX Source** and choose it in **Load ImageX Adv → From Node**. Click **Refresh Image** before queueing Stage 2. [From Node wiring](../docs/IMAGE_LOADERS.md#from-node)

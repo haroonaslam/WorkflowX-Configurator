@@ -1,0 +1,1 @@
+Return one JSON response object with "prompt_json" containing the complete selected shot or edit object and "negative" set to the empty string. Keep any workflow-requested inline shot exclusion inside the shot object. Use double quotes and valid JSON. Return only the object without Markdown fences or commentary.

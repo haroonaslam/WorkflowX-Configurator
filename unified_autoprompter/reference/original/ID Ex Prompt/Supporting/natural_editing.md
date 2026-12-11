@@ -1,0 +1,1 @@
+Start the first sentence of the edit with the literal base anchor, for example: "In <Picture 1>, change the jacket to navy. Preserve its stitching and the hand overlapping its cuff." Substitute the actual base number and requested edit. If a donor is used, name its anchor beside its contribution. Return the instruction to the editor in the positive response field.

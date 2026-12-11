@@ -1,0 +1,82 @@
+.wx-sizes, .wx-sizes-settings {
+  box-sizing: border-box;
+  background: #18212c;
+  color: #edf1f7;
+  font: 13px system-ui, sans-serif;
+  color-scheme: dark;
+}
+.wx-sizes { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; padding: 6px; border-radius: 5px; }
+.wx-sizes-toolbar, .wx-sizes > label { flex: none; }
+.wx-sizes-toolbar, .wx-size-editor > div, .wx-sizes-settings footer > div,
+.wx-sizes-settings header { display: flex; align-items: center; gap: 6px; }
+.wx-sizes :is(button,input), .wx-sizes-settings :is(button,input,select) {
+  box-sizing: border-box;
+  border: 1px solid #4b5869;
+  background: #283444;
+  color: inherit;
+  font: inherit;
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+.wx-sizes button, .wx-sizes-settings :is(button,select) { cursor: pointer; }
+.wx-sizes button[aria-pressed=true] { background: var(--wx-sizes-accent); color: white; }
+.wx-sizes-toolbar button[aria-pressed] { flex: 1; }
+.wx-sizes { container: wx-size-controls / inline-size; }
+.lg-node:has(.wx-sizes) { --min-node-width: 150px !important; }
+.lg-node:has(.wx-sizes) .lg-node-widgets { grid-template-columns: min-content minmax(0, min-content) minmax(0, 1fr); }
+.wx-sizes abbr { display: none; }
+@container wx-size-controls (max-width: 210px) {
+  .wx-sizes-toolbar { gap: 3px; }
+  .wx-sizes-toolbar button { min-width: 0; padding-inline: 4px; }
+  .wx-sizes-toolbar button[aria-pressed] span, .wx-sizes label > span { display: none; }
+  .wx-sizes-toolbar abbr, .wx-sizes label > abbr { display: inline; }
+}
+.wx-sizes-list { flex: 1 1 0; min-height: 30px; margin: 6px 0; overflow: auto; }
+.wx-sizes-list button { display: block; position: relative; text-align: center; width: 100%; height: 30px; }
+.wx-sizes-list span { position: absolute; top: 50%; transform: translateY(-50%); }
+.wx-sizes-list span { right: 6px; color: #ffdc85; }
+.wx-sizes label { display: flex; gap: 6px; align-items: center; justify-content: end; }
+.wx-sizes label input { width: 55px; }
+.wx-sizes-settings[open] {
+  display: flex; flex-direction: column; width: min(440px, 96vw); max-height: 84vh;
+  padding: 0; border: 1px solid #637288; border-radius: 8px; box-shadow: 0 12px 48px #0007;
+  margin: auto;
+}
+.wx-sizes-settings::backdrop { background: #0005; }
+.wx-sizes-settings header, .wx-sizes-settings footer { padding: 10px 12px; }
+.wx-sizes-settings header { justify-content: space-between; border-bottom: 1px solid #435064; }
+.wx-sizes-settings section { padding: 0 12px; overflow: auto; }
+.wx-size-editor { padding: 8px 0; border-bottom: 1px solid #435064; }
+.wx-size-editor > div + div, .wx-sizes-settings footer > div + div { margin-top: 6px; }
+.wx-size-editor > div, .wx-sizes-settings footer > div { flex-wrap: wrap; }
+.wx-size-editor [draggable] { cursor: grab; }
+.wx-size-fields input { width: 76px; }
+.wx-size-fields output { margin-left: auto; font-variant-numeric: tabular-nums; }
+.wx-size-summary { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+.wx-size-summary small { color: #c3cddd; }
+.wx-size-editor [aria-pressed=true] { color: #ffdc85; }
+.wx-sizes-settings [aria-invalid=true] { border-color: #ed8383; }
+.wx-sizes-settings button:disabled { opacity: .45; cursor: default; }
+.wx-sizes-settings input[type=color] { width: 36px; height: 28px; padding: 2px; }
+
+.wx-size-composer { padding: 10px 12px; border-bottom: 1px solid #435064; background: #202c3a; }
+.wx-size-composer > div, .wx-size-fields { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wx-size-composer > div + div { margin-top: 8px; }
+.wx-size-composer .wx-size-fields { flex: 1; }
+.wx-size-composer strong, .wx-size-composer > div:last-child > button { margin-right: auto; }
+.wx-size-composer [aria-label="Add a size"] { background: #1f5fa8; color: white; }
+.wx-sizes-settings footer { border-top: 1px solid #435064; }
+.wx-sizes-settings footer [aria-label="Done"] { margin-left: auto; }
+
+.wx-ratio-row { display: grid; grid-template-columns: minmax(68px, 30%) 1fr; gap: 4px; }
+.wx-ratio-row :is(select,input) { min-width: 0; width: 100%; font: inherit; }
+.wx-ratio-row select { border: 1px solid #4b5869; border-radius: 4px; background: #283444; color: inherit; }
+@container wx-size-controls (max-width: 155px) {
+  .wx-ratio-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px; }
+  .wx-ratio-row select, .wx-ratio-row button { font-size: 11px; padding-inline: 1px; }
+  .wx-sizes-list button span { position: static; transform: none; margin-left: 2px; }
+}
+.wx-sizes-tabs { display: flex; gap: 4px; padding: 8px 12px 0; background: #202c3a; }
+.wx-sizes-tabs button[aria-pressed=true] { background: #1f5fa8; color: white; }
+.wx-size-composer label { margin-top: 8px; }
+.wx-size-composer label:not([hidden]) { display: block; }

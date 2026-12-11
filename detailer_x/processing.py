@@ -175,7 +175,10 @@ def detections(image, settings):
     from ultralytics import YOLO
     model = YOLO(str(resolve(settings["detector"], "ultralytics")))
     try:
-        prediction = model(pil(image), conf=settings["bbox_threshold"], device="cpu", verbose=False)[0]
+        prediction = model(
+            pil(image), conf=settings["bbox_threshold"], device="cpu", verbose=False,
+            retina_masks=settings.get("retina_masks", False),
+        )[0]
         h, w = image.shape[:2]
         regions = []
         classes=prediction.boxes.cls.detach().cpu().numpy().astype(int) if prediction.boxes is not None else np.zeros(0,dtype=int)
@@ -463,6 +466,7 @@ def detail(image, s, shared, model, clip, vae, positive, negative, return_debug=
             reused_masks=torch.nn.functional.interpolate(reused_masks[:,None],size=image.shape[1:3],mode="bilinear",align_corners=False)[:,0]
         if reused_masks.shape[0]!=image.shape[0]:
             raise ValueError("Previous mask batch does not match the retained output batch")
+    blend_strength = s.get("blend_strength", 100) / 100
     outputs = []
     detector_masks=[];refined_masks=[];blend_masks=[];region_counts=[];processed_counts=[];messages=[]
     for batch_index, frame in enumerate(image[..., :3]):
@@ -568,6 +572,12 @@ def detail(image, s, shared, model, clip, vae, positive, negative, return_debug=
             output[y1:y2,x1:x2] = output[y1:y2,x1:x2]*(1-blend)+refined*blend
             current=blend[...,0].clamp(0,1);prior=blend_full[y1:y2,x1:x2]
             blend_full[y1:y2,x1:x2]=1-(1-prior)*(1-current);processed+=1
+        # Apply strength once per processor so overlapping detections cannot
+        # compound it. Keep the feathered mask reusable at any later strength.
+        if blend_strength == 0:
+            output = frame
+        elif blend_strength < 1:
+            output = torch.lerp(frame, output, blend_strength)
         outputs.append(output)
         detector_masks.append(torch.from_numpy(detector_full));refined_masks.append(torch.from_numpy(refined_full));blend_masks.append(blend_full)
         region_counts.append(len(regions));processed_counts.append(processed);messages.append(f"{len(regions)} region(s), {processed} processed")

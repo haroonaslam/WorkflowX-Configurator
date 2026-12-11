@@ -62,6 +62,15 @@ def test_dynamic_detailer_roundtrip_and_hidden_forces_disabled():
     assert result["extra_detailers"][stage]["label"]=="Eye detailer"
     assert not result["extra_detailers"][stage]["enabled"]
 
+    del value["face"]["blend_strength"]
+    del value["extra_detailers"][stage]["blend_strength"]
+    assert config.normalize(value)["face"]["blend_strength"] == 100
+    assert config.normalize(value)["extra_detailers"][stage]["blend_strength"] == 100
+    value["face"]["blend_strength"] = 0
+    value["extra_detailers"][stage]["blend_strength"] = 75
+    assert config.normalize(value)["face"]["blend_strength"] == 0
+    assert config.normalize(value)["extra_detailers"][stage]["blend_strength"] == 75
+
 
 def test_detection_filters_classes_and_keeps_matching_segmentation(monkeypatch):
     class Boxes:

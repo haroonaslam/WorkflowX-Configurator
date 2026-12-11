@@ -68,6 +68,7 @@ def validate_profile(profile):
     for name in DETAILERS:
         if name not in data:
             data[name]=copy.deepcopy(data.get("hand") or next(iter(data.values()), {}))
+    copies={key:item for key,item in data.items() if isinstance(key,str) and re.fullmatch(r"pass:[a-f0-9-]{36}",key)}
     data={name:data[name] for name in DETAILERS}
     for name in DETAILERS:
         if (not isinstance(data[name], dict) or not set(FIELDS).issubset(data[name])
@@ -78,7 +79,17 @@ def validate_profile(profile):
     for name in DETAILERS:
         if not re.fullmatch(r"[a-zA-Z0-9_]+", normalized[name]["sampler_name"]) or not re.fullmatch(r"[a-zA-Z0-9_]+", normalized[name]["scheduler"]):
             raise ValueError("Invalid sampler or schedule identifier")
-    return dict(id=id, label=label.strip(), family=profile["family"], revision=revision, values=values(normalized))
+    saved_values = values(normalized)
+    from .config import DEFAULTS, normalize_section
+    for key, fields in copies.items():
+        if not isinstance(fields, dict) or set(fields) != set(FIELDS):
+            raise ValueError(f"Preset {key}: incomplete sampling settings")
+        validated = normalize_section("anything", DEFAULTS["anything"], fields)
+        for field in ("sampler_name", "scheduler"):
+            if not re.fullmatch(r"[a-zA-Z0-9_]+", validated[field]):
+                raise ValueError("Invalid sampler or schedule identifier")
+        saved_values[key] = {field:validated[field] for field in FIELDS}
+    return dict(id=id, label=label.strip(), family=profile["family"], revision=revision, values=saved_values)
 
 
 def library(path=None):

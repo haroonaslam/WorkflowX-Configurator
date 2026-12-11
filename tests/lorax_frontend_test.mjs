@@ -27,4 +27,22 @@ assert.match(source, /const tooltip = "Remap moved LoRAs";/);
 const remapSource = source.slice(source.indexOf("async function remapRows"), source.indexOf("function nodeWidth"));
 assert.doesNotMatch(remapSource, /resizeNode\(|setupNode\(/);
 
+const previewSource = source.slice(source.indexOf("function isVideoPreview"), source.indexOf("function createCard"));
+const videoRegex = source.match(/^const VIDEO_EXT_RE = .*;$/m)[0];
+const createPreviewElement = new Function("window", "document", `${videoRegex}\n${previewSource}\nreturn createPreviewElement;`)(
+  { location: { href: "http://localhost:8188/" } },
+  { createElement: (tagName) => ({ tagName, addEventListener() {} }) },
+);
+const mp4Url = "/api/lm/previews?path=D%3A%2FLoRAs%2FMy%20LoRA%20%231.MP4&v=12345";
+const pickerPreview = createPreviewElement({ preview_url: mp4Url });
+assert.equal(pickerPreview.tagName, "video");
+assert.equal(pickerPreview.src, mp4Url);
+assert.equal(pickerPreview.preload, "metadata");
+const detailPreview = createPreviewElement({ metadata: { preview_url: mp4Url } }, "workflowx-lorax-detail-preview");
+assert.equal(detailPreview.tagName, "video");
+assert.equal(detailPreview.className, "workflowx-lorax-detail-preview");
+assert.equal(createPreviewElement({ preview_url: "https://example.com/preview.webm?v=1" }).tagName, "video");
+assert.equal(createPreviewElement({ preview_url: "/api/lm/previews?path=preview.webp&v=12345" }).tagName, "img");
+assert.equal(createPreviewElement({}).textContent, "LoRA");
+
 console.log("PASS LoraX frontend tests");

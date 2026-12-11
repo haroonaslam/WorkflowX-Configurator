@@ -1,6 +1,6 @@
 export const OUTPUT_DETAILERS = ["face", "breast", "pussy", "hand", "foot"];
 export const DETAILERS = [...OUTPUT_DETAILERS,"hair","anything"];
-export {helpText} from "./detailer_x_help.mjs?v=12";
+export {helpText} from "./detailer_x_help.mjs?v=14";
 export const LEGACY_REALISM = ["brightness", "grain", "hsv", "levels", "sharpen"];
 export const ADVANCED = ["rgb","gamma","color_balance","temperature","lens","pixel_perturb","neural_grain","lut","camera","compression"];
 export const REALISM = [...LEGACY_REALISM,...ADVANCED];
@@ -26,19 +26,102 @@ export const PRESET_FIELDS = ["steps","cfg","guidance_mode","guidance","sampler_
 export const DETAILER_GEAR_TABS = [
   {id:"prompt",label:"Prompt",keys:["prompt_mode","prompt","negative_prompt_mode","negative_prompt","guidance_mode","guidance"]},
   {id:"sampling",label:"Sampling",keys:["seed","seed_mode","steps","cfg","sampler_name","scheduler","denoise","cycle"]},
-  {id:"region",label:"Region / Inpaint",keys:["guide_size","guide_size_for","max_size","detector","class_ids","bbox_threshold","bbox_dilation","bbox_crop_factor","detector_proposal","drop_size","feather","noise_mask","force_inpaint","inpaint_model","noise_mask_feather","tiled_encode","tiled_decode"]},
+  {id:"region",label:"Region / Inpaint",keys:["guide_size","guide_size_for","max_size","detector","class_ids","bbox_threshold","bbox_dilation","bbox_crop_factor","detector_proposal","drop_size","feather","blend_strength","noise_mask","force_inpaint","inpaint_model","noise_mask_feather","tiled_encode","tiled_decode"]},
   {id:"sam",label:"SAM",keys:["sam_detection_hint","sam_dilation","sam_threshold","sam_bbox_expansion","sam_mask_hint_threshold","sam_mask_hint_use_negative"]},
 ];
-export function detailerNames(state) { return [...DETAILERS,...Object.keys(state?.extra_detailers||{})]; }
-export function isDetailer(state,name) { return DETAILERS.includes(name)||name.startsWith("detailer:"); }
-export function stage(state,name) { return name.startsWith("detailer:")?state.extra_detailers?.[name]:state[name]; }
-export function labelFor(state,name) { return stage(state,name)?.label||LABELS[name]||name.replace(/^detailer:/,"").replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase())+" detailer"; }
-export function presetValues(state) { return Object.fromEntries(DETAILERS.map(name=>[name,Object.fromEntries(PRESET_FIELDS.filter(key=>state[name]?.[key]!==undefined).map(key=>[key,structuredClone(state[name][key])]))])); }
-export function modified(state) { return DETAILERS.some(name=>PRESET_FIELDS.some(key=>state[name]?.[key]!==state.preset?.values?.[name]?.[key])); }
-export function applyPreset(state,preset) { state.preset=structuredClone(preset);for(const name of detailerNames(state)){const target=stage(state,name),values=preset.values[name]||preset.values.anything||preset.values.hand||preset.values.face;if(target&&values)Object.assign(target,Object.fromEntries(PRESET_FIELDS.filter(key=>values[key]!==undefined).map(key=>[key,structuredClone(values[key])])));}return state; }
+export function stageType(state,name) {
+  return state.passes?.[name]?.type ?? (name.startsWith("detailer:") ? "anything" : name);
+}
+export function duplicatePass(state,source) {
+  const parent=state.passes?.[source], origin=parent?.origin??source;
+  const baseLabel=parent?parent.label.replace(/ \d+$/,""):labelFor(state,source);
+  const labels=new Set(Object.values(state.passes||{}).map(pass=>pass.label));
+  let number=2;
+  while(labels.has(`${baseLabel} ${number}`)) number++;
+  const id=`pass:${crypto.randomUUID()}`;
+  const settings=structuredClone(stage(state,source));
+  settings.enabled=false;
+  state.passes??={};
+  state.passes[id]={type:stageType(state,source),origin,label:`${baseLabel} ${number}`,settings};
+  state.order.splice(state.order.indexOf(source)+1,0,id);
+  state.visible[id]=true;
+  return id;
+}
+export function defaultPassOrder(state) {
+  const originals=["upscaler",...DETAILERS,...Object.keys(state.extra_detailers||{}),...REALISM,"dlss5"];
+  const ordered=originals.flatMap(name=>[name,...state.order.filter(id=>state.passes?.[id]?.origin===name)]);
+  return [...ordered,...state.order.filter(id=>!ordered.includes(id))];
+}
+export function detailerNames(state) { return [...DETAILERS,...Object.keys(state?.extra_detailers||{}),...Object.keys(state.passes||{}).filter(id=>isDetailer(state,id))]; }
+export function isDetailer(state,name) { return DETAILERS.includes(stageType(state,name)); }
+export function stage(state,name) { return state.passes?.[name]?.settings ?? (name.startsWith("detailer:")?state.extra_detailers?.[name]:state[name]); }
+export function labelFor(state,name) { return state.passes?.[name]?.label||stage(state,name)?.label||LABELS[name]||name.replace(/^detailer:/,"").replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase())+" detailer"; }
+export function profileStages(state) {
+  return [...DETAILERS,...Object.keys(state.passes||{}).filter(id=>isDetailer(state,id))];
+}
+export function presetValues(state) {
+  return Object.fromEntries(profileStages(state).map(id=>{
+    const settings=stage(state,id);
+    const fields=PRESET_FIELDS.filter(key=>settings?.[key]!==undefined);
+    return [id,Object.fromEntries(fields.map(key=>[key,structuredClone(settings[key])]))];
+  }));
+}
+function profileForStage(state,preset,id) {
+  const values=preset?.values||{};
+  return values[id]||values[stageType(state,id)]||values.anything||values.hand||values.face;
+}
+export function modified(state) {
+  return profileStages(state).some(id=>{
+    const expected=profileForStage(state,state.preset,id);
+    return PRESET_FIELDS.some(key=>stage(state,id)?.[key]!==expected?.[key]);
+  });
+}
+export function applyPreset(state,preset) {
+  state.preset=structuredClone(preset);
+  for(const id of detailerNames(state)){
+    const target=stage(state,id),values=profileForStage(state,preset,id);
+    if(target&&values)for(const key of PRESET_FIELDS)if(values[key]!==undefined)target[key]=structuredClone(values[key]);
+  }
+  return state;
+}
 export function customPreset(state) { return {id:"custom",label:"Custom",family:"custom",revision:1,values:presetValues(state)}; }
 export const LABELS = {upscaler:"Upscaler", face:"Face detailer", breast:"Breast detailer", pussy:"Pussy detailer", hand:"Hand detailer", foot:"Foot detailer",hair:"Hair detailer",anything:"Anything detailer", realism:"Realism helpers", brightness:"Brightness / Contrast", grain:"Grain", hsv:"HSV", levels:"Levels", sharpen:"Lucy Sharpen", dlss5:"DLSS5"};
 Object.assign(LABELS,{rgb:"RGB",gamma:"Gamma",color_balance:"Color Balance",temperature:"Kelvin White Balance",lens:"Lens Optic Axis",pixel_perturb:"Pixel Perturb",neural_grain:"Neural Grain",lut:"LUT",camera:"Camera Simulator",compression:"Multi-Compression"});
+const STAGE_DESCRIPTIONS = {
+  face: "Finds faces and redraws those regions to refine facial features.",
+  breast: "Finds breasts and redraws those regions to refine their shape and detail.",
+  pussy: "Finds the vulva and redraws that region to refine its detail.",
+  hand: "Finds hands and redraws those regions to refine fingers and hand detail.",
+  foot: "Finds feet and redraws those regions to refine toes and foot detail.",
+  hair: "Finds hair and redraws that region to refine strands and texture.",
+  anything: "Finds the regions targeted by your detector or mask settings and redraws their details.",
+  upscaler: "Enlarges the image with the selected upscale model.",
+  brightness: "Adjusts overall brightness, contrast, and color intensity.",
+  grain: "Adds a grain texture across the image.",
+  hsv: "Shifts colors and adjusts their intensity and brightness.",
+  levels: "Adjusts how dark the shadows are, how bright the highlights are, and how light or dark the midtones look.",
+  sharpen: "Makes edges and fine textures look sharper.",
+  rgb: "Adds or removes red, green, or blue across the image.",
+  gamma: "Lightens or darkens the midtones while keeping pure black and white fixed.",
+  color_balance: "Shifts the color of the shadows, midtones, or highlights.",
+  temperature: "Corrects a warm or cool color cast based on the lighting temperature you choose.",
+  lens: "Warps and softens the image toward the edges to mimic a camera lens.",
+  pixel_perturb: "Adds small random color changes to individual pixels for a fine noise texture.",
+  neural_grain: "Adds film-like grain using a trained grain model.",
+  lut: "Applies the colors and tones of a selected look-up table to the image.",
+  camera: "Simulates camera artifacts such as sensor noise, color fringes, and darkened corners.",
+  compression: "Repeatedly JPEG-compresses the image to mimic the quality loss of a file saved several times.",
+  dlss5: "Uses NVIDIA neural rendering to refine the image at its current size or upscale it.",
+};
+
+export function stageDescription(state, name) {
+  if(state.passes?.[name]) return STAGE_DESCRIPTIONS[stageType(state,name)];
+  if (!name.startsWith("detailer:")) return STAGE_DESCRIPTIONS[name];
+  if (name.startsWith("detailer:custom:")) return STAGE_DESCRIPTIONS.anything;
+  const target = labelFor(state, name).replace(/ detailer$/i, "");
+  return `Finds regions matching “${target}” and redraws their details.`;
+}
+
 export function applyVisibility(state,visible){
   for(const name of state.order){
     if(!visible[name]||!state.visible[name]){const target=stage(state,name);if(target)target.enabled=false;}
@@ -72,7 +155,8 @@ export function restore(value, defaults, catalog=[]) {
   }));
   result.order=[...(input.order||ORDER)];
   if((input.version||1)<4){result.order=result.order.filter(n=>ORDER.includes(n));const at=Math.max(0,result.order.indexOf("foot")+1);for(const n of ["anything","hair"])if(!result.order.includes(n))result.order.splice(at,0,n);}
-  const expected=[...ORDER,...Object.keys(result.extra_detailers)];
+  result.passes=structuredClone(input.passes||{});
+  const expected=[...ORDER,...Object.keys(result.extra_detailers),...Object.keys(result.passes)];
   if(result.order.length!==expected.length||new Set(result.order).size!==expected.length||result.order.some(n=>!expected.includes(n)))throw new Error("Invalid processor order");
   result.visible={...Object.fromEntries(ORDER.map(n=>[n,!ADVANCED.includes(n)])),...Object.fromEntries(Object.keys(result.extra_detailers).map(n=>[n,false])),...input.visible};
   if((input.version||1)<3&&input.realism?.enabled===false)for(const n of LEGACY_REALISM)if(result[n])result[n].enabled=false;

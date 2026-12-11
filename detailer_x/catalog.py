@@ -2,7 +2,11 @@
 from __future__ import annotations
 
 import copy
+import json
+import os
 import re
+import tempfile
+import threading
 from pathlib import Path
 
 from . import assets
@@ -14,6 +18,14 @@ _ALIASES = {
     "tounge_out": "tongue", "tongue_out": "tongue", "make_love": "sex",
     "upper_clothes": "upper_clothing", "lower_clothes": "lower_clothing",
 }
+for _synonym in ("ass", "booty", "buttock", "buttocks"):
+    for _alias in (_synonym, f"{_synonym}_covered", f"{_synonym}_exposed",
+                   f"covered_{_synonym}", f"exposed_{_synonym}"):
+        _ALIASES[_alias] = "ass"
+
+_ALIASES.update({"anus_exposed": "anus", "anus_covered": "anus",
+                 "exposed_anus": "anus", "covered_anus": "anus"})
+
 _LABELS = {
     "pubic_hair": "Pubic hair", "upper_clothing": "Upper clothing",
     "lower_clothing": "Lower clothing", "make_love": "Sex scene",
@@ -85,7 +97,9 @@ _DETAILER_DEFAULTS = {
 }
 _DETAILER_REVISIONS = {"anus": 1}
 _BUILTIN = {"face", "breast", "pussy", "hand", "foot", "hair"}
-_INSPECTED = {}
+_CACHE_FILE = assets.ROOT / "local" / "detector_metadata.json"
+_MAPPING_FILE = assets.ROOT / "local" / "detector_mappings.json"
+_MAPPING_LOCK = threading.Lock()
 
 
 def detailer_migration(concept: str) -> dict:
@@ -119,27 +133,177 @@ def parse_sidecar(path: Path) -> dict:
     return {"text": text.strip(), "fields": fields, "classes": classes}
 
 
-def model_metadata(identifier: str, inspect=False) -> dict:
+def _read_detector_cache():
+    try:
+        data = json.loads(_CACHE_FILE.read_text(encoding="utf-8"))
+        if data.get("version") == 1 and isinstance(data.get("models"), dict):
+            return data["models"]
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {}
+
+
+def _write_local_json(path, payload):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         delete=False) as stream:
+            temporary = stream.name
+            json.dump(payload, stream, ensure_ascii=False)
+        os.replace(temporary, path)
+    finally:
+        if temporary and os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def _cached_metadata(path, cache):
+    key, size, mtime = assets.signature(path)
+    entry = cache.get(key)
+    if isinstance(entry, dict) and entry.get("signature") == [size, mtime]:
+        return entry
+    return None
+
+
+def _inspect_checkpoint(path):
+    from ultralytics import YOLO
+
+    model = YOLO(str(path))
+    names = getattr(model, "names", {}) or {}
+    if isinstance(names, (list, tuple)):
+        names = dict(enumerate(names))
+    classes = [{"id": int(index), "label": str(label)} for index, label in names.items()
+               if str(label).strip()]
+    if not classes:
+        raise ValueError("Checkpoint does not expose any detector classes")
+    return {"classes": classes, "task": {"detect": "bbox", "segment": "segm"}.get(model.task)}
+
+
+def model_metadata(identifier: str, inspect=False, cache=None) -> dict:
     path = assets.resolve(identifier, "ultralytics")
     sidecar = path.with_suffix(".txt")
     meta = parse_sidecar(sidecar) if sidecar.is_file() else {"text": "", "fields": {}, "classes": []}
     task = meta["fields"].get("impact_category") or ("segm" if "segm" in path.parts else "bbox")
-    if inspect and not meta["classes"]:
-        signature=(str(path),path.stat().st_size,path.stat().st_mtime_ns)
-        if signature not in _INSPECTED:
-            from ultralytics import YOLO
-            model=YOLO(str(path));names=getattr(model,"names",{}) or {};detected=getattr(model,"task",None)
-            _INSPECTED.clear();_INSPECTED[signature]={"classes":[{"id":int(i),"label":str(label)} for i,label in names.items()],"task":detected or task}
-            model.to("cpu")
-        meta["classes"]=_INSPECTED[signature]["classes"];task=_INSPECTED[signature]["task"]
-    return {"id": identifier, "task": task, "description": meta["text"], "classes": meta["classes"]}
+    discovered = False
+    if not meta["classes"]:
+        known = _cached_metadata(path, _read_detector_cache() if cache is None else cache)
+        if known is None and inspect:
+            known = _inspect_checkpoint(path)
+        if known:
+            meta["classes"] = known["classes"]
+            task = known["task"] or task
+            discovered = True
+    return {"id": identifier, "task": task, "description": meta["text"],
+            "classes": meta["classes"], "discovered": discovered}
 
 
-def build_catalog() -> dict:
-    models, concepts = {}, {}
-    for item in assets.inventory("ultralytics", enrich=False):
+def refresh_catalog():
+    inventory = assets.inventory("ultralytics", enrich=False)
+    previous = _read_detector_cache()
+    updated = {}
+    failures = []
+    scanned = reused = 0
+    for item in inventory:
+        identifier = item["id"]
         try:
-            meta = model_metadata(item["id"])
+            path = assets.resolve(identifier, "ultralytics")
+            meta = model_metadata(identifier, cache={})
+            if meta["classes"]:
+                continue
+            key, size, mtime = assets.signature(path)
+            known = _cached_metadata(path, updated) or _cached_metadata(path, previous)
+            if known is None:
+                known = _inspect_checkpoint(path)
+                if assets.signature(path) != (key, size, mtime):
+                    raise OSError("Checkpoint changed during inspection")
+                scanned += 1
+            else:
+                reused += 1
+            updated[key] = {**known, "signature": [size, mtime]}
+        except Exception as exc:
+            failures.append({"id": identifier, "error": str(exc)})
+    _write_local_json(_CACHE_FILE, {"version": 1, "models": updated})
+    catalog = build_catalog(inventory, updated)
+    refreshed_assets = [
+        {**item, "description": model["description"]} if model["description"] else item
+        for item, model in zip(inventory, catalog["models"])
+    ]
+    return {"assets": refreshed_assets, "detector_catalog": catalog,
+            "scanned": scanned, "reused": reused, "failures": failures}
+
+
+def _read_mappings():
+    try:
+        data = json.loads(_MAPPING_FILE.read_text(encoding="utf-8"))
+        if data.get("version") == 1 and isinstance(data.get("overrides"), dict):
+            return data["overrides"]
+    except FileNotFoundError:
+        pass
+    return {}
+
+
+def _mapping_entry(model, item, manual=False):
+    return {"id": model["id"], "class_id": item["id"], "class_label": item["label"],
+            "task": model["task"], "discovered": model.get("discovered", False), "manual": manual}
+
+
+def save_mappings(changes):
+    if not isinstance(changes, list) or not changes:
+        raise ValueError("Expected a list of detector mapping changes")
+    with _MAPPING_LOCK:
+        catalog = build_catalog()
+        concepts = {entry["id"] for entry in catalog["concepts"]}
+        models = {entry["id"]: entry for entry in catalog["models"]}
+        overrides = catalog["overrides"]
+        for change in changes:
+            if not isinstance(change, dict):
+                raise ValueError("Invalid detector mapping")
+            concept, identifier = change.get("concept"), change.get("detector")
+            if (not isinstance(concept, str) or concept not in concepts
+                    or not isinstance(identifier, str) or identifier not in models or "classes" not in change):
+                raise ValueError("The selected processor or detector is no longer available")
+            classes = change["classes"]
+            entries = overrides.setdefault(concept, {})
+            if classes is None:
+                entries.pop(identifier, None)
+            else:
+                available = {item["id"]: item["label"] for item in models[identifier]["classes"]}
+                if not isinstance(classes, list) or any(
+                    not isinstance(item, dict) or type(item.get("id")) is not int
+                    or item["id"] not in available or available[item["id"]] != item.get("label")
+                    for item in classes
+                ):
+                    raise ValueError("Detector classes changed. Refresh mappings and select the classes again.")
+                entries[identifier] = [
+                    {"id": index, "label": available[index]} for index in dict.fromkeys(item["id"] for item in classes)
+                ]
+            if not entries:
+                overrides.pop(concept, None)
+        _write_local_json(_MAPPING_FILE, {"version": 1, "overrides": overrides})
+        return build_catalog()
+
+
+def _concept_entry(concept, raw):
+    return {
+        "id": concept, "label": _LABELS.get(concept, concept.replace("_", " ").title()),
+        "group": _GROUPS.get(concept, "Scene & objects"),
+        "prompt": _PROMPTS.get(concept, f"detailed realistic {concept.replace('_', ' ')} texture and structure"),
+        "mask_concept": raw.replace("_", " "), "models": [], "builtin": concept in _BUILTIN,
+        "detailer_defaults": _DETAILER_DEFAULTS.get(concept, {}),
+        "detailer_revision": _DETAILER_REVISIONS.get(concept, 0),
+        "broad": _GROUPS.get(concept, "Scene & objects") == "Scene & objects",
+    }
+
+
+def build_catalog(inventory=None, cache=None) -> dict:
+    models, concepts = {}, {}
+    if inventory is None:
+        inventory = assets.inventory("ultralytics", enrich=False)
+    if cache is None:
+        cache = _read_detector_cache()
+    for item in inventory:
+        try:
+            meta = model_metadata(item["id"], cache=cache)
         except (FileNotFoundError, ValueError, OSError):
             meta = {"id": item["id"], "task": "unknown", "description": "", "classes": []}
         models[item["id"]] = {**item, **meta}
@@ -150,16 +314,25 @@ def build_catalog() -> dict:
             if concept == "item":
                 stem = Path(item["id"]).stem.lower()
                 concept = next((name for name in ("pussy", "penis", "breast") if name in stem), "item")
-            entry = concepts.setdefault(concept, {
-                "id": concept, "label": _LABELS.get(concept, concept.replace("_", " ").title()),
-                "group": _GROUPS.get(concept, "Scene & objects"),
-                "prompt": _PROMPTS.get(concept, f"detailed realistic {concept.replace('_', ' ')} texture and structure"),
-                "mask_concept": raw.replace("_", " "), "models": [], "builtin": concept in _BUILTIN,
-                "detailer_defaults": _DETAILER_DEFAULTS.get(concept, {}),
-                "detailer_revision": _DETAILER_REVISIONS.get(concept, 0),
-                "broad": _GROUPS.get(concept, "Scene & objects") == "Scene & objects",
-            })
-            entry["models"].append({"id": item["id"], "class_id": cls["id"], "class_label": raw, "task": meta["task"]})
+            entry = concepts.setdefault(concept, _concept_entry(concept, raw))
+            entry["models"].append(_mapping_entry(models[item["id"]], cls))
+    overrides = _read_mappings()
+    for concept in _BUILTIN | {"ass", "anus"} | set(overrides):
+        if concept not in concepts:
+            concepts[concept] = _concept_entry(concept, concept)
+    for concept, entry in concepts.items():
+        manual = overrides.get(concept, {})
+        entry["automatic_models"] = entry["models"]
+        entry["models"] = [row for row in entry["models"] if row["id"] not in manual]
+        for identifier, selected in manual.items():
+            model = models.get(identifier)
+            if model is None:
+                continue
+            available = {item["id"]: item for item in model["classes"]}
+            for item in selected:
+                current = available.get(item["id"])
+                if current and current["label"] == item["label"]:
+                    entry["models"].append(_mapping_entry(model, current, manual=True))
     groups = ["Anatomy & features", "Clothing & accessories", "Whole subject & skin", "Scene & objects"]
-    return {"groups": groups, "models": list(models.values()),
+    return {"groups": groups, "models": list(models.values()), "overrides": overrides,
             "concepts": sorted(concepts.values(), key=lambda x: (groups.index(x["group"]), x["label"].lower()))}

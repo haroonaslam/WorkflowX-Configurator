@@ -38,6 +38,8 @@ from .unified_autoprompter import (
 )
 from .codex_x import CodeX, register_routes as register_codex_routes
 from .retain_face_x import RetainFaceX
+from .retain_x import RetainX
+from .sizes_x import SizesX
 from .anything_swap_bridge import (
     NODE_CLASS_MAPPINGS as ANYTHING_SWAP_NODE_CLASS_MAPPINGS,
     NODE_DISPLAY_NAME_MAPPINGS as ANYTHING_SWAP_NODE_DISPLAY_NAME_MAPPINGS,
@@ -116,6 +118,8 @@ _WORKFLOWX_HASH_CACHE_LOCK = threading.Lock()
 
 NODE_CLASS_MAPPINGS = {
     "WorkflowX_RetainFaceX": RetainFaceX,
+    "WorkflowX_RetainX": RetainX,
+    "WorkflowX_SizesX": SizesX,
     "CodeX": CodeX,
     **VOICE_CHANGER_X_NODE_CLASS_MAPPINGS,
     **WORKFLOWX_NODE_CLASS_MAPPINGS,
@@ -139,6 +143,8 @@ NODE_CLASS_MAPPINGS = {
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "WorkflowX_RetainFaceX": "Retain FaceX",
+    "WorkflowX_RetainX": "RetainX",
+    "WorkflowX_SizesX": "Sizes X",
     "CodeX": "CodeX",
     **VOICE_CHANGER_X_NODE_DISPLAY_NAME_MAPPINGS,
     **WORKFLOWX_NODE_DISPLAY_NAME_MAPPINGS,

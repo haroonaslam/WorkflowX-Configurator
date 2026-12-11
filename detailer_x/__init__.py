@@ -1,11 +1,12 @@
 """DetailerX public node. Heavy dependencies are imported only during execution."""
+import asyncio
 import json
 import logging
 import secrets
 import threading
 import time
-from .config import DEFAULTS, DETAILERS, LEGACY_REALISM, RANGES, CHOICES, normalize, effective_sam
-from .advanced_config import ADVANCED
+from .config import DEFAULTS, DETAILERS, RANGES, CHOICES, normalize, effective_sam, stage_settings, stage_type, REALISM
+from .regions import finish, region_detector
 from . import assets
 from . import presets
 from .progress import stage_updates, message
@@ -105,15 +106,19 @@ class DetailerX:
                 raise
             stage=stage_settings(s,name);enabled=stage["enabled"]
             if enabled:
+                kind=stage_type(s,name)
+                regional=kind in REALISM and stage["apply_to"] != "Whole image"
+                has_masks=name in details or regional
+                label=s["passes"][name]["label"] if name in s["passes"] else stage_label(name,stage)
                 stage_input=image
                 resolved_sam=effective_sam(s,stage) if name in details else None
                 dependency=(sampling,s["global_prompts"],resolved_sam,signatures.get(f"sam:{name}")) if name in details else None
-                key=digest((previous,name,stage,signatures.get(name),dependency,"mask-debug-v1" if name in details else None))
+                key=digest((previous,name,stage,signatures.get(name),dependency,"region-mask-v1" if regional else "mask-debug-v1" if name in details else None))
                 cached=CACHE.get(key)
                 stage_started=time.monotonic()
                 status(unique_id,name,"cached" if cached is not None else "processing",index+1,len(stages))
                 if cached is not None:
-                    if name in details and isinstance(cached,dict):image,mask_debug=cached["image"],cached["debug"]
+                    if has_masks and isinstance(cached,dict):image,mask_debug=cached["image"],cached["debug"]
                     else:
                         image=cached
                         if name in details:mask_debug=empty_mask_debug(stage_input,stage,resolved_sam,"Mask diagnostics unavailable from legacy cache")
@@ -122,7 +127,7 @@ class DetailerX:
                 else:
                     try:
                         with stage_updates(lambda detail:status(unique_id,name,"processing",index+1,len(stages),detail)), torch.inference_mode():
-                            if name=="upscaler":
+                            if kind=="upscaler":
                                 result=p.upscale(image,stage)
                             elif name in details:
                                 detailed=p.detail(image,stage,resolved_sam,model,clip,vae,positive,negative,True,None,
@@ -130,15 +135,13 @@ class DetailerX:
                                 if isinstance(detailed,tuple) and len(detailed)==2:result,mask_debug=detailed
                                 else:result=detailed;mask_debug=empty_mask_debug(stage_input,stage,resolved_sam,"Mask diagnostics unavailable")
                                 mask_debug=compact_mask_debug(mask_debug)
-                            elif name in ADVANCED:
-                                from .advanced_processing import process
-                                result=process(image,name,stage)
-                            elif name in LEGACY_REALISM:
-                                result=p.realism(image,name,stage)
+                            elif kind in REALISM:
+                                mask_debug={} if regional else None
+                                result=finish(image,kind,stage,mask_debug)
                             else:
                                 result=p.dlss(image,stage)
                         image=result.detach().cpu()
-                        CACHE.put(key,{"image":image,"debug":mask_debug} if name in details else image)
+                        CACHE.put(key,{"image":image,"debug":mask_debug} if has_masks else image)
                         stage_state="processed"
                         status(unique_id,name,"done",index+1,len(stages),f"{time.monotonic()-stage_started:.1f}s · {image.shape[2]}×{image.shape[1]} · {image.shape[0]} image(s)")
                     except Exception as exc:
@@ -150,10 +153,9 @@ class DetailerX:
                         status(unique_id,name,"failed",index+1,len(stages),str(exc))
                         raise RuntimeError(f"DetailerX {name}: {exc}") from exc
                 previous=key
-                from .preview import stage_label
-                processor_images.append(dict(id=name,name=stage_label(name,stage),state=stage_state,image=image))
-                if name in details:
-                    mask_items.append(dict(id=name,name=stage_label(name,stage),state=stage_state,input=stage_input,debug=mask_debug))
+                processor_images.append(dict(id=name,name=label,state=stage_state,image=image))
+                if has_masks:
+                    mask_items.append(dict(id=name,name=label,state=stage_state,input=stage_input,debug=mask_debug))
             else:
                 status(unique_id,name,"bypassed",index+1,len(stages))
         final=image.clone()
@@ -175,7 +177,9 @@ class DetailerX:
         if source=="output" and not isinstance((latest or {}).get("final"),torch.Tensor):
             raise ValueError("Latest DetailerX output is unavailable. Complete an ordinary run first.")
         base=snapshot(inputs["image"] if source=="original" else latest["final"])
+        kind=stage_type(s,stage_name)
         stage=stage_settings(s,stage_name)
+        regional=kind in REALISM and stage["apply_to"] != "Whole image"
         stage["enabled"]=True
         global_seed=None
         if s["global_seed"]["enabled"]:
@@ -203,16 +207,15 @@ class DetailerX:
         status(unique_id,stage_name,"processing",1,1,f"Selective refinement · {action}")
         try:
             with stage_updates(lambda detail:status(unique_id,stage_name,"processing",1,1,detail)),torch.inference_mode():
-                if stage_name=="upscaler":result=p.upscale(base,stage)
+                if kind=="upscaler":result=p.upscale(base,stage)
                 elif stage_name in details:
                     shared=effective_sam(s,stage)
                     result,debug=p.detail(base,stage,shared,inputs["model"],inputs["clip"],inputs["vae"],inputs["positive"],inputs["negative"],True,reuse,
                                           s["global_prompts"],{})
                     debug=compact_mask_debug(debug)
-                elif stage_name in ADVANCED:
-                    from .advanced_processing import process
-                    result=process(base,stage_name,stage)
-                elif stage_name in LEGACY_REALISM:result=p.realism(base,stage_name,stage)
+                elif kind in REALISM:
+                    debug={} if regional else None
+                    result=finish(base,kind,stage,debug)
                 else:result=p.dlss(base,stage)
             result=result.detach().cpu()
         except Exception as exc:
@@ -220,9 +223,9 @@ class DetailerX:
             raise RuntimeError(f"DetailerX {stage_name} selective refinement: {exc}") from exc
         from .preview import make_bundle,stage_label
         from .masks import make_mask_bundle
-        label=stage_label(stage_name,stage)
+        label=s["passes"][stage_name]["label"] if stage_name in s["passes"] else stage_label(stage_name,stage)
         processor=make_bundle(base,[dict(id=stage_name,name=label,state=f"selective · {action}",image=result)])
-        masks=make_mask_bundle([dict(id=stage_name,name=label,state=f"selective · {action}",input=base,debug=debug)]) if stage_name in details else make_mask_bundle()
+        masks=make_mask_bundle([dict(id=stage_name,name=label,state=f"selective · {action}",input=base,debug=debug)]) if stage_name in details or regional else make_mask_bundle()
         status(unique_id,"complete","complete",1,1,f"Selective refinement finished · {label} · {result.shape[2]}×{result.shape[1]}")
         return result.clone(),processor,masks
 
@@ -243,10 +246,7 @@ def compact_mask_debug(debug):
     return result
 
 def all_detailers(s):
-    return tuple(DETAILERS)+tuple(s.get('extra_detailers',{}))
-
-def stage_settings(s,name):
-    return s['extra_detailers'][name] if name.startswith('detailer:') else s[name]
+    return tuple(name for name in s["order"] if stage_type(s, name) in DETAILERS)
 
 def sam3_inventory():
     try:
@@ -261,14 +261,25 @@ def consume_realized_seed(node):
 
 def asset_signatures(s):
     signatures={}
-    for stage, kind, identifier in [('lut','luts',s['lut']['lut']),('neural_grain','neural_grain','internal:neural_grain/grainnet.pt')]:
-        if s[stage]['enabled']:
+    for name in s["order"]:
+        cfg = stage_settings(s, name)
+        if not cfg["enabled"]:
+            continue
+        kind = stage_type(s, name)
+        dependencies = []
+        if kind == "lut":
+            dependencies.append(("luts", cfg["lut"]))
+        if kind == "neural_grain":
+            dependencies.append(("neural_grain", "internal:neural_grain/grainnet.pt"))
+        if kind in REALISM and cfg["apply_to"] != "Whole image":
+            dependencies.append(("ultralytics", region_detector(cfg["apply_to"])))
+        if dependencies:
             try:
-                signatures[stage]=assets.signature(assets.resolve(identifier,kind))
-            except (FileNotFoundError,ValueError) as exc:
-                raise ValueError(f'DetailerX {stage}: {exc}') from exc
+                signatures[name] = [assets.signature(assets.resolve(path, category)) for category, path in dependencies]
+            except (FileNotFoundError, ValueError) as exc:
+                raise ValueError(f"DetailerX {name}: {exc}") from exc
     details=all_detailers(s)
-    for stage in ("upscaler",*details):
+    for stage in (key for key in s["order"] if key in details or stage_type(s,key)=="upscaler"):
         cfg=stage_settings(s,stage)
         if not cfg["enabled"] or (stage in details and cfg["denoise"]==0):
             continue
@@ -280,7 +291,7 @@ def asset_signatures(s):
         if text_only:
             if not cfg.get('mask_concept','').strip(): raise ValueError(f"DetailerX {stage}: fully text-guided SAM3 requires a mask concept")
         else:
-            kind,key=("upscale_models","model") if stage=="upscaler" else ("ultralytics","detector")
+            kind,key=("upscale_models","model") if stage_type(s,stage)=="upscaler" else ("ultralytics","detector")
             if stage in details and not cfg.get(key):
                 raise ValueError(f"DetailerX {stage}: {shared.get('backend','SAM')} {cfg.get('sam3_mode','')} requires a detector; choose one or use fully text-guided SAM3")
             try:
@@ -301,11 +312,13 @@ def asset_signatures(s):
         else:
             try: signatures[f'sam:{stage}']=assets.signature(assets.resolve(shared['model'],'sams'))
             except (FileNotFoundError,ValueError) as exc: raise ValueError(f'DetailerX {stage}: {exc}') from exc
-    if s["dlss5"]["enabled"]:
+    dlss_passes=[n for n in s["order"] if stage_type(s,n)=="dlss5" and stage_settings(s,n)["enabled"]]
+    if dlss_passes:
         runtime=list((assets.ASSETS/"dlss5").rglob("*.dll"))
         native=assets.ROOT/"vendor/dlss/native/bin"
         runtime.extend(p for p in native.rglob("*") if p.suffix.lower() in (".dll",".exe"))
-        signatures["dlss5"]=[assets.signature(p) for p in sorted(runtime)]
+        runtime_signature=[assets.signature(p) for p in sorted(runtime)]
+        signatures.update(dict.fromkeys(dlss_passes,runtime_signature))
     return signatures
 
 def status(node,stage,state,current,total,detail=""):
@@ -368,6 +381,42 @@ def register_routes():
         except (ValueError,TypeError,OSError) as exc:
             return web.json_response({"error":str(exc)},status=400)
 
+    detector_refresh_lock = asyncio.Lock()
+
+    @server.routes.post("/workflowx_configurator/detailer_x/refresh_detector_mappings")
+    async def refresh_detector_mappings(request):
+        from urllib.parse import urlsplit
+        from .catalog import refresh_catalog
+
+        origin = request.headers.get("Origin")
+        if request.headers.get("Sec-Fetch-Site") == "cross-site" or (origin and urlsplit(origin).netloc != request.host):
+            raise web.HTTPForbidden(text="Cross-origin detector refreshes are not allowed")
+        if detector_refresh_lock.locked():
+            return web.json_response({"error": "A detector refresh is already running."}, status=409)
+        async with detector_refresh_lock:
+            try:
+                result = await asyncio.to_thread(refresh_catalog)
+            except OSError as exc:
+                return web.json_response({"error": str(exc)}, status=500)
+        return web.json_response(result)
+
+    @server.routes.post("/workflowx_configurator/detailer_x/detector_mappings")
+    async def save_detector_mappings(request):
+        from urllib.parse import urlsplit
+        from .catalog import save_mappings
+
+        origin = request.headers.get("Origin")
+        if request.headers.get("Sec-Fetch-Site") == "cross-site" or (origin and urlsplit(origin).netloc != request.host):
+            raise web.HTTPForbidden(text="Cross-origin detector mapping writes are not allowed")
+        try:
+            payload = await request.read()
+            if len(payload) > 262144:
+                raise ValueError("Detector mapping request is too large")
+            catalog = await asyncio.to_thread(save_mappings, json.loads(payload))
+            return web.json_response({"detector_catalog": catalog})
+        except (ValueError, TypeError, OSError) as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+
     @server.routes.get("/workflowx_configurator/detailer_x/detector_info")
     async def detector_info(request):
         try:
@@ -377,7 +426,7 @@ def register_routes():
             return web.json_response({"error":str(exc)},status=400)
 
 from .entry import Capture, Snapshot, get_session, snapshot, announce, LOCK, effective_metadata, retain, retain_result
-from .preview import DetailerXPreview
+from .preview import DetailerXPreview, stage_label
 from .masks import DetailerXMasks
 
 class DetailerXReplay:

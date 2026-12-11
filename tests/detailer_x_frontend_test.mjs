@@ -191,7 +191,14 @@ test("catalog detailers apply concept defaults after profile sampling values",as
   const helper=source.slice(source.indexOf("function catalogDetailerSettings("),source.indexOf("function additionalDetailers("));
   assert.match(helper,/values\?\.anything\|\|state\.preset\?\.values\?\.hand/);
   assert.match(helper,/\.\.\.preferred/);
-  assert.match(helper,/preferred\.detector\|\|choice\?\.id/);
+  const choose=new Function("metadata",helper+";return catalogDetailerSettings;")({defaults:{anything:{}}});
+  const settings=choose({},{
+    id:"anus",label:"Anus",detailer_defaults:{detector:"hidden",class_ids:[1],denoise:.25},
+    models:[{id:"nude",class_id:6,class_label:"ANUS_EXPOSED",manual:true},{id:"nude",class_id:15,class_label:"ANUS_COVERED",manual:true}],
+  });
+  assert.equal(settings.detector,"nude");
+  assert.deepEqual(settings.class_ids,[6,15]);
+  assert.equal(settings.denoise,.25);
   assert.match(helper,/catalog_revision:concept\.detailer_revision/);
   assert.match(helper,/if\(!concept\)throw new Error/);
 });
@@ -388,4 +395,62 @@ test("real extension hooks preserve inline values in API, save/load, and clone",
   assert.equal(JSON.parse(await clone.widgets[0].serializeValue()).face.denoise,.37);
   clone._dx.state.face.denoise=.8;assert.equal(original._dx.state.face.denoise,.37);
   assert.ok(original.size.every(Number.isFinite));
+});
+
+test("mapping editor requires a selected class before adding a detector", async()=>{
+  const source=await readFile(new URL("../web/js/detailer_x.js",import.meta.url),"utf8");
+  const editor=source.slice(source.indexOf("function detectorMappingEditor("),source.indexOf("function detectorMappingControl("));
+  const el=(tag,cls,text)=>({tag,cls,textContent:text,value:"",children:[],attrs:{},events:{},
+    append(...items){this.children.push(...items);},
+    insertBefore(item,before){this.children.splice(this.children.indexOf(before),0,item);},
+    replaceChildren(...items){this.children=items;},
+    setAttribute(key,value){this.attrs[key]=value;},
+    addEventListener(type,fn){this.events[type]=fn;},classList:{add(){}},
+  });
+  const modal={d:{...el("dialog"),close(){this.closed=true;}},body:el("body"),footer:el("footer")};
+  const button=(text,action)=>({...el("button","",text),action});
+  const detector="comfy:ultralytics/bbox/nudenet640m.pt";
+  const exposed={id:6,label:"ANUS_EXPOSED"};
+  const metadata={detector_catalog:{models:[{id:detector,label:"NudeNet",classes:[exposed,{id:15,label:"ANUS_COVERED"}]}],
+    concepts:[{id:"anus",label:"Anus",models:[],automatic_models:[]}],overrides:{}}};
+  let sent;
+  const api={fetchApi:async(_url,options)=>{
+    sent=JSON.parse(options.body);
+    return {ok:true,json:async()=>({detector_catalog:metadata.detector_catalog})};
+  }};
+  const open=new Function("metadata","dialog","el","button","api",editor+";return detectorMappingEditor;")(
+    metadata,()=>modal,el,button,api);
+  open();
+  const [,middle,right]=modal.body.children[0].children;
+  const save=modal.footer.children[1];
+  const toggle=middle.children[2].children[0].children[0];
+  toggle.checked=true;toggle.events.change();
+  assert.equal(save.disabled,true);
+  const classInput=right.children[1].children[1].children[0];
+  classInput.checked=true;classInput.events.change();
+  assert.equal(save.disabled,false);
+  await save.action();
+  assert.deepEqual(sent,[{concept:"anus",detector,classes:[exposed]}]);
+  assert.equal(modal.d.closed,true);
+});
+
+test("duplicate every stage, duplicate edits, and restore independent passes",()=>{
+  const state=restore({},defaults);
+  for(const name of stateModule.ORDER)state[name]??={enabled:true};
+  for(const name of stateModule.ORDER){
+    const copy=stateModule.duplicatePass(state,name);
+    assert.equal(state.order[state.order.indexOf(name)+1],copy);
+    assert.equal(stateModule.stageType(state,copy),name);
+    assert.equal(stateModule.stage(state,copy).enabled,false);
+    assert.equal(state.visible[copy],true);
+  }
+  const rgb=state.order[state.order.indexOf("rgb")+1];
+  Object.assign(stateModule.stage(state,rgb),{R:7,apply_to:"Skin"});
+  const third=stateModule.duplicatePass(state,rgb);
+  stateModule.stage(state,third).apply_to="Background";
+  assert.equal(stateModule.labelFor(state,third),"RGB 3");
+  const loaded=restore(serialize(state),defaults);
+  assert.equal(stateModule.stage(loaded,rgb).apply_to,"Skin");
+  assert.equal(stateModule.stage(loaded,third).apply_to,"Background");
+  assert.deepEqual(stateModule.defaultPassOrder(loaded),state.order);
 });

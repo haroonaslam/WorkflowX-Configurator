@@ -1,0 +1,1 @@
+Write a compact edit object. Use "base_image" for the base anchor and "edits" for an array of requested changes. Each change names the target and result. If it uses a donor, include the donor anchor and its contribution in that change. Use "preserve" when specific details must survive. Include only fields relevant to the edit.

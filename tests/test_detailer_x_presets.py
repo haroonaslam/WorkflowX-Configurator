@@ -86,6 +86,24 @@ def test_detail_rgb_rgba_composite(monkeypatch, source_channels, decoded_channel
     assert torch.all(debug["detector"]==1) and torch.all(debug["refined"]==1)
     assert torch.any(debug["blend"]>0) and debug["processed_counts"]==[1,1]
 
+    if (source_channels, decoded_channels, decode_mode) == (4, 3, "normal"):
+        # Both detections cover the same pixels. Strength must apply once to
+        # the processor's final result, and mask reuse keeps the full coverage.
+        monkeypatch.setattr(p, "detections", lambda *a:[
+            ((0,0,24,16),(0,0,24,16),np.ones((16,24),np.float32)),
+            ((0,0,24,16),(0,0,24,16),np.ones((16,24),np.float32)),
+        ])
+        args = (dict(config.DEFAULTS["sam"], enabled=False), None, None, VAE(), [], [], True)
+        full_overlap, full_debug = p.detail(image, s, *args)
+        blended, partial_debug = p.detail(image, dict(s, blend_strength=75), *args)
+        assert torch.allclose(blended[..., :3], torch.lerp(image[..., :3], full_overlap[..., :3], .75))
+        assert torch.equal(blended[..., 3], image[..., 3])
+        assert torch.equal(partial_debug["blend"], full_debug["blend"])
+        passthrough, _ = p.detail(image, dict(s, blend_strength=0), *args)
+        assert torch.equal(passthrough, image)
+        reused, _ = p.detail(image, dict(s, blend_strength=75), *args, reuse_mask=partial_debug["blend"])
+        assert torch.allclose(reused, blended)
+
 
 @pytest.mark.parametrize("shape", [(1,8,8,1),(1,8,8,8),(8,8,3),(0,8,8,3)])
 def test_bad_decode_fails_helpfully(shape):
@@ -209,7 +227,7 @@ def test_anus_catalog_uses_targeted_detector_mask_and_prompt_defaults(monkeypatc
     from detailer_x import catalog
     detector="internal:ultralytics/bbox/sexual_elements_yolo11m.pt"
     monkeypatch.setattr(catalog.assets,"inventory",lambda *args,**kwargs:[{"id":detector,"label":"Sexual elements"}])
-    monkeypatch.setattr(catalog,"model_metadata",lambda identifier:{"id":identifier,"task":"bbox","description":"","classes":[{"id":1,"label":"Asshole"}]})
+    monkeypatch.setattr(catalog,"model_metadata",lambda identifier, **kwargs:{"id":identifier,"task":"bbox","description":"","classes":[{"id":1,"label":"Asshole"}]})
     concept=next(item for item in catalog.build_catalog()["concepts"] if item["id"]=="anus")
     defaults=concept["detailer_defaults"]
     assert defaults["detector"]==detector and defaults["class_ids"]==[1] and defaults["class_labels"]==["Asshole"]
@@ -311,3 +329,85 @@ def test_profile_metadata_not_processing_cache_key():
     assert digest(a["face"])!=digest(b["face"])
     c=copy.deepcopy(a);c["face"]["negative_prompt"]="local negative"
     assert digest(a["face"])!=digest(c["face"])
+
+
+def test_detector_refresh_catalog_synonyms_cache_and_failures(tmp_path, monkeypatch):
+    from detailer_x import catalog
+
+    monkeypatch.setattr(catalog, "_CACHE_FILE", tmp_path / "local" / "metadata.json")
+    monkeypatch.setattr(catalog.assets, "ASSETS", tmp_path / "internal")
+    monkeypatch.setattr(catalog.assets, "roots", lambda kind: [tmp_path / "comfy" / kind])
+    root = tmp_path / "comfy" / "ultralytics" / "bbox"
+    root.mkdir(parents=True)
+    nude = root / "nudenet640m.pt"
+    nude.write_bytes(b"model")
+    broken = root / "broken.pt"
+    broken.touch()
+    existing = root / "existing.pt"
+    existing.touch()
+    existing.with_suffix(".txt").write_text("Classes: [0] ass", encoding="utf-8")
+    inspected = []
+
+    def inspect(path):
+        inspected.append(path.name)
+        if path == broken:
+            raise ValueError("Invalid checkpoint")
+        return {"task": "bbox", "classes": [
+            {"id": 2, "label": "BUTTOCKS_EXPOSED"},
+            {"id": 17, "label": "Covered buttock"},
+            {"id": 6, "label": "asshole"},
+        ]}
+
+    monkeypatch.setattr(catalog, "_inspect_checkpoint", inspect)
+    result = catalog.refresh_catalog()
+    assert result["scanned"] == 1
+    assert result["failures"] == [{"id": "comfy:ultralytics/bbox/broken.pt", "error": "Invalid checkpoint"}]
+    assert inspected == ["broken.pt", "nudenet640m.pt"]
+    concepts = {item["id"]: item for item in catalog.build_catalog()["concepts"]}
+    assert {item["class_id"] for item in concepts["ass"]["models"]} == {0, 2, 17}
+    assert concepts["anus"]["models"][0]["class_id"] == 6
+
+    inspected.clear()
+    result = catalog.refresh_catalog()
+    assert (result["scanned"], result["reused"]) == (0, 1)
+    assert inspected == ["broken.pt"]
+    nude.write_bytes(b"replacement model")
+    assert catalog.refresh_catalog()["scanned"] == 1
+    nude.unlink()
+    assert catalog.refresh_catalog()["scanned"] == 0
+    assert catalog._read_detector_cache() == {}
+
+def test_manual_detector_mapping_add_exclude_reset_and_guard_stale_classes(tmp_path, monkeypatch):
+    from detailer_x import catalog
+
+    monkeypatch.setattr(catalog, "_MAPPING_FILE", tmp_path / "detector_mappings.json")
+    model_id = "comfy:ultralytics/bbox/nudenet640m.pt"
+    classes = [
+        {"id": 6, "label": "ANUS_EXPOSED"},
+        {"id": 15, "label": "ANUS_COVERED"},
+        {"id": 2, "label": "BUTTOCKS_EXPOSED"},
+    ]
+    monkeypatch.setattr(catalog.assets, "inventory", lambda *a, **kw: [{"id": model_id, "label": "NudeNet"}])
+    monkeypatch.setattr(catalog, "model_metadata", lambda *a, **kw: {
+        "classes": classes, "task": "bbox", "discovered": True,
+    })
+    def mapped(region):
+        data = catalog.build_catalog()
+        return next(item["models"] for item in data["concepts"] if item["id"] == region)
+    def save(region, selected):
+        return catalog.save_mappings([{"concept": region, "detector": model_id, "classes": selected}])
+
+    assert [item["class_id"] for item in mapped("anus")] == [6, 15]
+    assert not mapped("face")
+    save("face", [classes[2]])
+    assert mapped("face")[0]["class_id"] == 2 and mapped("face")[0]["manual"]
+    save("anus", [])
+    assert not mapped("anus")
+    assert mapped("face")
+    save("anus", None)
+    assert [item["class_id"] for item in mapped("anus")] == [6, 15]
+    with pytest.raises(ValueError, match="classes changed"):
+        save("face", [{"id": 2, "label": "stale label"}])
+    assert mapped("face")[0]["class_label"] == "BUTTOCKS_EXPOSED"
+    classes[2] = {"id": 2, "label": "repurposed"}
+    assert not mapped("face")

@@ -4,7 +4,7 @@
 
 WorkflowX is a production toolkit for building, configuring, editing, organizing, and reusing ComfyUI workflows. It combines image and video nodes, model and LoRA controls, structured prompting, remote image APIs, reusable workflow libraries, scoped configuration, and canvas utilities in one package.
 
-WorkflowX provides up to 72 user-facing backend nodes, along with XFlows, XPrompts, XNodes, and canvas controls. Available nodes depend on the installed ComfyUI APIs and feature dependencies.
+WorkflowX provides up to 73 user-facing backend nodes, along with XFlows, XPrompts, XNodes, and canvas controls. Available nodes depend on the installed ComfyUI APIs and feature dependencies.
 
 ## Capabilities
 
@@ -400,6 +400,22 @@ The frontend changes visible controls according to the selected model. Pending r
 Protect faces before a refiner samples the image. Connect the image going to VAE Encode to **original_image**, then insert **Retain FaceX** between the encoder and the refiner's latent input. The node detects all faces, preserves restrictions in any existing latent noise mask, and outputs a face protection mask for preview. **Protection strength** defaults to 100%. **Face margin** and **Feather** adjust the covered area and edge transition in image pixels.
 
 Use the same image for face detection and VAE Encode. Retain FaceX accepts standard four-dimensional image latents and single-frame five-dimensional latents such as the Qwen Image VAE output used in Krea 2 workflows. The refiner must honor ComfyUI's latent noise mask. VAE decoding can still introduce pixel-level differences in protected regions. See the [Retain FaceX recipe](examples/README.md#retain-facex).
+
+### Sizes X
+
+**Node ID and category** — `WorkflowX_SizesX` · `WorkflowX/Utilities`
+
+Choose a megapixel target and type an aspect ratio in the gear menu. One MP is 1024 × 1024 pixels. Portrait and Landscape flip every preset. Hover a row to see its output after snapping. Exact size accepts pixel dimensions. Connect **width**, **height**, or the batched empty **latent** to your workflow. See the [Sizes X recipe](examples/README.md#sizes-x).
+
+In **Aspect ratios**, add ratios in settings and choose each row's MP target on the node. Click a ratio to select it for output. MP targets sync across portrait and landscape by default. Turn off **Sync MP between portrait and landscape** to set each orientation separately.
+
+### RetainX
+
+**Node ID and category** — `WorkflowX_RetainX` · `WorkflowX/Image Editing`
+
+Protect selected regions during latent refinement. Feed the same image to **original_image** and VAE Encode, then route the encoded latent through RetainX to the sampler. **protection_mask** previews the protected regions in white. Strength, margin, and feather control coverage. A run with no detections passes the latent through.
+
+**Face** uses the Retain FaceX detector. **Auto** uses local YOLO segmentation for **Subject (Person)** and **Skin**, with SAM3 as the fallback. **Head** combines SAM3 head detections with hair masks from YOLO or SAM3. **Custom** takes a short SAM3 label such as `eyeglasses`, `dog`, or `backpack`. Install a compatible SAM3 checkpoint with its text encoder in `ComfyUI/models/checkpoints`. Selecting a checkpoint explicitly uses SAM3 for presets other than Face. See the [RetainX recipe](examples/README.md#retainx).
 
 ### DetailerX, Preview, and Masks
 

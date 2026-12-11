@@ -61,13 +61,17 @@ def lens(rgb,s):
     xx,yy=np.meshgrid(np.linspace(0,1,mw),np.linspace(0,1,mh))
     c=s['lens_curvy'];x=np.abs(xx-.5)**c;y=np.abs(yy-.5)**c
     d={'circle':lambda:((xx-.5)**2+(yy-.5)**2)**(c/2),'square':lambda:np.maximum(x,y),'rectangle':lambda:x+y,'corners':lambda:np.minimum(x,y)}[s['lens_shape']]()
-    mask=np.clip(d/max(float(d.max()),1e-8)*(s['lens_zoom']+1),0,1+c)
+    zoom = s['lens_zoom']
+    mask=np.clip(d/max(float(d.max()),1e-8)*(abs(zoom)+1),0,1+c)
     top,left=(mh-h)//2,(mw-w)//2;mask=mask[top:top+h,left:left+w].astype(np.float32)
     yy,xx=np.mgrid[:h,:w].astype(np.float32);dx=xx-w//2;dy=yy-h//2
     distance=np.maximum(np.hypot(dx,dy),1e-8)
-    mx=(xx-mask*dx/distance*s['lens_aperture']*100).astype(np.float32)
-    my=(yy-mask*dy/distance*s['lens_aperture']*100).astype(np.float32)
-    shifted=cv2.remap(rgb,mx,my,cv2.INTER_LINEAR)
+    # Reverse only the displacement. Edge blur uses the unsigned field.
+    displacement = -mask if zoom < 0 else mask
+    mx=(xx-displacement*dx/distance*s['lens_aperture']*100).astype(np.float32)
+    my=(yy-displacement*dy/distance*s['lens_aperture']*100).astype(np.float32)
+    border = cv2.BORDER_REFLECT_101 if zoom < 0 else cv2.BORDER_CONSTANT
+    shifted=cv2.remap(rgb,mx,my,cv2.INTER_LINEAR,borderMode=border)
     k=s['blur_intensity']-1
     if k<=1: return shifted
     blurred=cv2.stackBlur(shifted,(k,k));mask=np.clip(mask,0,1)[...,None]

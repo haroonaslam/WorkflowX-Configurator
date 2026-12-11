@@ -1,0 +1,1 @@
+No image is available for visual inspection. Use only base and donor roles or numbers established by the brief. If the base is unidentified, request its identity or order before writing an anchored edit. Do not invent image contents or additional references.

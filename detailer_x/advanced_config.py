@@ -14,7 +14,7 @@ ADVANCED = {
 CHOICES = {'adjust_type':['shadows','midtones','highlights'], 'lens_shape':['circle','square','rectangle','corners'], 'lens_edge':['around','symmetric'], 'color_space':['linear','log']}
 RANGES = {'R':(-255,255,1),'G':(-255,255,1),'B':(-255,255,1),'gamma':(.1,10,.01),
     'cyan_red':(-100,100,1),'magenta_green':(-100,100,1),'yellow_blue':(-100,100,1),
-    'kelvin':(2000,12000,1),'lens_curvy':(0,15,.1),'lens_zoom':(0,15,.1),'lens_aperture':(0,10,.1),'blur_intensity':(2,100,2),
+    'kelvin':(2000,12000,1),'lens_curvy':(0,15,.1),'lens_zoom':(-15,15,.1),'lens_aperture':(0,10,.1),'blur_intensity':(2,100,2),
     'magnitude':(0,.05,.001),'grain_size':(.01,.8,.01),'strength':(0,2,.01),'lut_strength':(0,100,1),
     'initial_jpeg_quality':(85,100,1),'vignette_strength':(0,1,.01),'chroma_aberr_strength':(0,10,.1),
     'iso_noise_scale':(0,16,.1),'sensor_read_noise':(0,50,.1),'hot_pixel_prob':(0,.001,.0000001),

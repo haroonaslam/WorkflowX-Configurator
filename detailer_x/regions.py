@@ -1,0 +1,90 @@
+"""Apply finishing effects within detected regions at the current pass resolution."""
+
+
+def region_detector(region):
+    filename = "skin_yolov8m-seg_400.pt" if region == "Skin" else "person_yolov8m-seg.pt"
+    return f"internal:ultralytics/segm/{filename}"
+
+
+def frame_mask(model, frame, class_id, region, feather, diagnostics=None):
+    import numpy as np
+    import torch
+    from PIL import Image, ImageFilter
+    from .processing import pil
+
+    prediction = model(pil(frame[..., :3]), classes=[class_id], device="cpu",
+                       retina_masks=True, verbose=False)[0]
+    if prediction.masks is None or not len(prediction.masks.data):
+        return None
+    mask = prediction.masks.data.amax(dim=0).detach().cpu().float()
+    if tuple(mask.shape) != tuple(frame.shape[:2]):
+        raise ValueError("Segmentation mask dimensions differ from the pass input")
+    if not mask.any():
+        return None
+    if diagnostics is not None:
+        diagnostics["detector"].append(mask.to(torch.uint8) * 255)
+        diagnostics["region_counts"].append(len(prediction.masks.data))
+    if region == "Background":
+        mask = 1 - mask
+    if diagnostics is not None:
+        diagnostics["refined"].append(mask.to(torch.uint8) * 255)
+    if feather:
+        bitmap = Image.fromarray((mask.numpy() * 255).round().astype(np.uint8))
+        softened = np.array(bitmap.filter(ImageFilter.GaussianBlur(feather)), dtype=np.float32)
+        mask = torch.from_numpy(softened / 255)
+    return mask.unsqueeze(-1)
+
+
+def finish(image, kind, settings, diagnostics=None):
+    from . import processing
+    from .advanced_config import ADVANCED
+    from .progress import report
+
+    if kind in ADVANCED:
+        from .advanced_processing import process
+    else:
+        process = processing.realism
+    region = settings.get("apply_to", "Whole image")
+    if region == "Whole image":
+        return process(image, kind, settings)
+
+    import torch
+    from ultralytics import YOLO
+    from .assets import resolve
+
+    model = YOLO(str(resolve(region_detector(region), "ultralytics")))
+    label = "skin" if region == "Skin" else "person"
+    class_id = next((index for index, name in model.names.items() if name.lower() == label), None)
+    if class_id is None:
+        raise ValueError(f"Region detector has no {label} class")
+    if diagnostics is not None:
+        diagnostics.update(detector=[], refined=[], blend=[], region_counts=[], processed_counts=[],
+                           messages=[], classes=[label], backend="segmentation", detector_model=region_detector(region))
+    output = None
+    for index, frame in enumerate(image):
+        processing.cancelled()
+        mask = frame_mask(model, frame, class_id, region, settings["mask_feather"], diagnostics)
+        if diagnostics is not None:
+            if mask is None:
+                zero = torch.zeros(frame.shape[:2], dtype=torch.uint8)
+                for key in ("detector", "refined", "blend"):
+                    diagnostics[key].append(zero)
+                diagnostics["region_counts"].append(0)
+            else:
+                diagnostics["blend"].append((mask[..., 0] * 255).round().to(torch.uint8))
+            diagnostics["processed_counts"].append(diagnostics["region_counts"][-1])
+            diagnostics["messages"].append(f"{region} correction" if mask is not None else f"Skipped {region}: no detection")
+        if mask is None:
+            report(f"Frame {index + 1}: skipped {region} correction (no detection)")
+            if output is not None:
+                output[index] = frame
+            continue
+        if output is None:
+            # Process the original batch once to preserve seeded per-frame effects.
+            output = process(image, kind, settings).clone()
+            output[:index] = image[:index]
+        output[index] = frame.lerp(output[index], mask)
+    if diagnostics is not None:
+        for key in ("detector", "refined", "blend"):
+            diagnostics[key] = torch.stack(diagnostics[key])
+    return image if output is None else output

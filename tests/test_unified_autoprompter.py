@@ -131,6 +131,7 @@ def test_prompt_profiles_capture_allowed_formats_and_negative_rules():
         "moss_image",
         "fibo2",
         "minimax_h3_image",
+        "id_ex_prompt",
         "jsonx",
     }
     assert profiles.normalize_format("z_image", "json") == "natural"
@@ -142,7 +143,7 @@ def test_prompt_profiles_capture_allowed_formats_and_negative_rules():
     assert profiles.normalize_format("minimax_h3_official", "json") == "natural"
     assert profiles.normalize_format("minimax_h3_alternate", "tags") == "natural"
     for profile in profiles.profile_options():
-        if profile in {"minimax_h3_official", "minimax_h3_alternate", "minimax_h3_image"}:
+        if profile in {"minimax_h3_official", "minimax_h3_alternate", "minimax_h3_image", "id_ex_prompt"}:
             assert profiles.supports_negative(profile) is False
         else:
             assert profiles.supports_negative(profile) is True
@@ -152,7 +153,7 @@ def test_granular_defaults_cover_enabled_formats_and_image_modes():
     profiles, _prompt_io, _prompt_builder, _node, _profile_config = _load_package_modules()
     store = importlib.import_module("workflowx_unified_autoprompter_test.reference_store")
     bundle = store.current_bundle()
-    assert len(bundle["manifest"]["profiles"]) == 16
+    assert len(bundle["manifest"]["profiles"]) == 17
     assert "video_to_video" in bundle["manifest"]["generation_types"]
     for metadata in bundle["manifest"]["profiles"]:
         folder = metadata["folder"]

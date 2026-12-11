@@ -1,4 +1,4 @@
-"""Protect detected faces during image-to-image latent sampling."""
+"""Protect detected regions during image-to-image latent sampling."""
 
 import logging
 import math
@@ -57,15 +57,70 @@ def paint_protection(mask, box, margin, feather):
     torch.maximum(area, weight, out=area)
 
 
-def latent_geometry(height, width, latent_height, latent_width):
+def latent_geometry(height, width, latent_height, latent_width, label="Retain FaceX"):
     """Account for the centered crop used by VAE Encode on unaligned images."""
     stride = min(height // latent_height, width // latent_width)
     if stride and height // stride == latent_height and width // stride == latent_width:
         encoded_height, encoded_width = latent_height * stride, latent_width * stride
         return (height - encoded_height) // 2, (width - encoded_width) // 2, encoded_height, encoded_width
     if abs(height * latent_width - width * latent_height) > max(height, width):
-        raise ValueError("Retain FaceX needs the same framing in Original Image and Latent.")
+        raise ValueError(f"{label} needs the same framing in Original Image and Latent.")
     return 0, 0, height, width
+
+
+def paint_faces(frame, mask, margin, feather):
+    boxes = detect_faces(frame)
+    for box in boxes:
+        paint_protection(mask, box, margin, feather)
+    return bool(boxes)
+
+
+def protect_latent(original_image, latent, protection_strength, paint_frame, *, label, concept):
+    batch, height, width, _ = original_image.shape
+    protection = torch.zeros((batch, height, width), dtype=torch.float32, device="cpu")
+    if protection_strength == 0:
+        return latent, protection
+
+    samples = latent["samples"]
+    has_time_axis = samples.ndim == 5 and samples.shape[2] == 1
+    if (samples.ndim != 4 and not has_time_axis) or any(size == 0 for size in samples.shape):
+        raise ValueError(
+            f"{label} needs an encoded still-image latent with shape "
+            "[batch, channels, height, width] or [batch, channels, 1, height, width]."
+        )
+    latent_batch = samples.shape[0]
+    latent_height, latent_width = samples.shape[-2:]
+    if batch not in (1, latent_batch):
+        raise ValueError(f"{label} needs one source image or one source image per latent batch item.")
+    top, left, crop_height, crop_width = latent_geometry(height, width, latent_height, latent_width, label)
+
+    missed = 0
+    for frame, mask in zip(original_image, protection):
+        if not paint_frame(frame, mask):
+            missed += 1
+    if missed:
+        LOGGER.warning("%s found no %s in %d of %d source images.", label, concept, missed, batch)
+    protection.mul_(protection_strength / 100)
+    cropped = protection[:, top:top + crop_height, left:left + crop_width]
+    if not cropped.any():
+        return latent, protection
+
+    # Preserve even a region smaller than one latent cell. A cell that
+    # contains protected pixels inherits the highest protection in it.
+    pooled = F.adaptive_max_pool2d(cropped.unsqueeze(1), (latent_height, latent_width))
+    denoise = 1 - pooled.expand(latent_batch, -1, -1, -1)
+    if has_time_axis:
+        denoise = denoise.unsqueeze(2)
+    existing = latent.get("noise_mask")
+    if existing is not None:
+        from comfy.utils import reshape_mask
+
+        if has_time_axis and existing.ndim < 5:
+            # A 2D image mask stores its leading entries as batch items.
+            existing = existing.reshape(-1, 1, 1, *existing.shape[-2:])
+        existing = reshape_mask(existing.float(), denoise.shape)
+        denoise = existing * denoise.to(existing.device)
+    return {**latent, "noise_mask": denoise}, protection
 
 
 class RetainFaceX:
@@ -90,51 +145,8 @@ class RetainFaceX:
         }}
 
     def protect(self, original_image, latent, protection_strength=100, face_margin=16, feather=16):
-        batch, height, width, _ = original_image.shape
-        protection = torch.zeros((batch, height, width), dtype=torch.float32, device="cpu")
-        if protection_strength == 0:
-            return latent, protection
-
-        samples = latent["samples"]
-        has_time_axis = samples.ndim == 5 and samples.shape[2] == 1
-        if (samples.ndim != 4 and not has_time_axis) or any(size == 0 for size in samples.shape):
-            raise ValueError(
-                "Retain FaceX needs an encoded still-image latent with shape "
-                "[batch, channels, height, width] or [batch, channels, 1, height, width]."
-            )
-        latent_batch = samples.shape[0]
-        latent_height, latent_width = samples.shape[-2:]
-        if batch not in (1, latent_batch):
-            raise ValueError("Retain FaceX needs one source image or one source image per latent batch item.")
-        top, left, crop_height, crop_width = latent_geometry(height, width, latent_height, latent_width)
-
-        missed = 0
-        for frame, mask in zip(original_image, protection):
-            boxes = detect_faces(frame)
-            if not boxes:
-                missed += 1
-            for box in boxes:
-                paint_protection(mask, box, face_margin, feather)
-        if missed:
-            LOGGER.warning("Retain FaceX found no face in %d of %d source images.", missed, batch)
-        protection.mul_(protection_strength / 100)
-        cropped = protection[:, top:top + crop_height, left:left + crop_width]
-        if not cropped.any():
-            return latent, protection
-
-        # Preserve even a face smaller than one latent cell. A cell that
-        # contains protected pixels inherits the highest protection in it.
-        pooled = F.adaptive_max_pool2d(cropped.unsqueeze(1), (latent_height, latent_width))
-        denoise = 1 - pooled.expand(latent_batch, -1, -1, -1)
-        if has_time_axis:
-            denoise = denoise.unsqueeze(2)
-        existing = latent.get("noise_mask")
-        if existing is not None:
-            from comfy.utils import reshape_mask
-
-            if has_time_axis and existing.ndim < 5:
-                # A 2D image mask stores its leading entries as batch items.
-                existing = existing.reshape(-1, 1, 1, *existing.shape[-2:])
-            existing = reshape_mask(existing.float(), denoise.shape)
-            denoise = existing * denoise.to(existing.device)
-        return {**latent, "noise_mask": denoise}, protection
+        return protect_latent(
+            original_image, latent, protection_strength,
+            lambda frame, mask: paint_faces(frame, mask, face_margin, feather),
+            label="Retain FaceX", concept="face",
+        )

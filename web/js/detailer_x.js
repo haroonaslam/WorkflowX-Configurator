@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { DETAILERS, REALISM, ORDER, applyVisibility, moveVisible, LABELS, MIN_WIDTH, PRESET_FIELDS, DETAILER_GEAR_TABS, presetValues, modified, applyPreset, customPreset, helpText, restore, serialize, rows, bodyHeight, minimumSize,detailerNames,isDetailer,stage,labelFor,reconcileOutputSlots } from "./detailer_x_state.mjs?v=23";
+import { DETAILERS, REALISM, ORDER, applyVisibility, moveVisible, LABELS, MIN_WIDTH, PRESET_FIELDS, DETAILER_GEAR_TABS, presetValues, modified, applyPreset, customPreset, helpText, restore, serialize, rows, bodyHeight, minimumSize,profileStages,stageType,duplicatePass,defaultPassOrder,detailerNames,isDetailer,stage,labelFor,stageDescription,reconcileOutputSlots } from "./detailer_x_state.mjs?v=26";
 
 const TYPE="WorkflowX_DetailerX";
 let metadata;
@@ -33,6 +33,14 @@ const STYLE=`
 .dx-dialog header{padding:18px 20px 12px;border-bottom:1px solid #ffffff20}.dx-dialog h2{margin:0;font-size:18px}.dx-dialog p{margin:8px 0 0;color:#b9c5da;font-size:12px}
 .dx-body{padding:16px 20px;overflow:auto;overscroll-behavior:contain}.dx-field{display:grid;grid-template-columns:minmax(130px,1fr) minmax(160px,1.4fr);gap:12px;align-items:center;margin:0 0 12px}.dx-field>span{overflow-wrap:anywhere}.dx-field textarea{min-height:100px;resize:vertical;width:100%}
 .dx-field input:not([type=checkbox]),.dx-field select{width:100%}.dx-field input[type=checkbox]{width:18px;height:18px;justify-self:start}
+.dx-range{display:flex;align-items:center;gap:8px}.dx-range output{min-width:4ch;text-align:right;font-variant-numeric:tabular-nums}
+.dx-processor-list{display:grid}
+.dx-processor-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,28px);align-items:center;gap:12px;min-height:38px;padding:3px 4px;border-bottom:1px solid #80808026}
+.dx-processor-row:last-child{border-bottom:0}
+.dx-processor-label{display:grid;grid-template-columns:minmax(0,1fr) 24px;align-items:center;gap:12px;cursor:pointer;align-self:stretch}
+.dx-processor-label span{overflow-wrap:anywhere}
+.dx-dialog .dx-processor-label input[type=checkbox]{justify-self:center;width:17px;height:17px;min-height:0;padding:0;margin:0;cursor:pointer}
+.dx-dialog .dx-processor-row button{display:grid;place-items:center;width:28px;height:28px;min-height:0;padding:0;font-size:17px;line-height:1}
 .dx-dialog footer{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding:12px 20px;border-top:1px solid #ffffff20}.dx-dialog footer button:first-child{margin-right:auto}
 .dx-dialog .dx-primary{background:#405783;border-color:#95acf3}.dx-dialog fieldset{border:1px solid #68768a;border-radius:8px;margin:20px 0 0;padding:12px}.dx-dialog legend{padding:0 8px;font-weight:600}.dx-error{color:#ffb0b0;white-space:pre-wrap}
 .dx-tabs{position:sticky;top:-16px;z-index:2;display:flex;gap:4px;margin:-16px -20px 16px;padding:12px 20px 0;background:var(--comfy-menu-bg,#242932);border-bottom:1px solid #ffffff20;overflow-x:auto}.dx-tabs button{border-radius:7px 7px 0 0;border-bottom-color:transparent;white-space:nowrap}.dx-tabs button[aria-selected=true]{background:#405783;border-color:#95acf3;border-bottom-color:#405783}.dx-tab-panel{min-height:290px}.dx-section-note{margin:0 0 16px;color:#b9c5da;font-size:12px}
@@ -40,6 +48,15 @@ const STYLE=`
 .dx-preset{grid-template-columns:minmax(120px,1fr) minmax(200px,2fr) 28px;border-bottom:1px solid #9aaef477;margin-bottom:4px}.dx-help{margin:0 0 12px;color:#b9c5da;font-size:12px;overflow-wrap:anywhere}
 .dx-row[data-run-state=processing]{background:#6d91e324;box-shadow:inset 3px 0 #9ab8ff}.dx-row[data-run-state=failed]{background:#d7454526;box-shadow:inset 3px 0 #ff9999}.dx-status{max-height:64px;overflow:auto;white-space:normal}.dx-footer{align-items:flex-start}
 .dx-tooltip{position:fixed;inset:auto;margin:0;z-index:2147483647;width:max-content;max-width:min(340px,calc(100vw - 16px));padding:9px 12px;border:1px solid #8599b9;border-radius:7px;background:#171e2b;color:#eef3ff;font:12px/1.5 system-ui;pointer-events:none;box-shadow:0 4px 18px #0008;overflow:hidden}
+.dx-dialog.dx-mapping-dialog{width:min(1080px,96vw);max-width:96vw}
+.dx-mapping-grid{display:grid;grid-template-columns:minmax(125px,1fr) minmax(235px,2fr) minmax(175px,1.4fr);gap:14px}
+.dx-mapping-grid section{min-width:0}.dx-mapping-grid h3{margin:0 0 8px}
+.dx-mapping-list{max-height:42vh;overflow:auto;display:grid;gap:4px;align-content:start}
+.dx-mapping-list button{text-align:left;overflow-wrap:anywhere}
+.dx-mapping-list [aria-pressed=true]{border-color:#a9bdff;background:#394255}
+.dx-mapping-item{display:grid;grid-template-columns:auto 1fr;gap:7px;align-items:center}
+.dx-mapping-item label{overflow-wrap:anywhere}
+@media(max-width:700px){.dx-mapping-grid{grid-template-columns:1fr}.dx-mapping-list{max-height:22vh}}
 @media(max-width:500px){.dx-field{grid-template-columns:1fr;gap:4px}.dx-body{padding:12px}.dx-dialog header{padding:12px}.dx-tabs{top:-12px;margin:-12px -12px 12px;padding:10px 12px 0}}
 .dx-entry{min-height:36px;margin-bottom:8px;border-bottom:1px solid #ffffff25;padding-bottom:5px}
 .dx-toolbar{display:flex;gap:6px;flex-wrap:wrap}.dx-toolbar button{min-width:38px}.dx-toolbar button:disabled{opacity:.35;cursor:default}
@@ -369,10 +386,173 @@ function samModelFor(backend,current){
   const choices=backend==="sam3.1"?(metadata.sam3_checkpoints||[]):metadata.assets.sams||[],match=backend==="sam1"?/sam_vit_/i:/sam2\.1/i;
   return choices.some(item=>item.id===current&&(backend==="sam3.1"||match.test(item.id)))?current:(choices.find(item=>backend==="sam3.1"||match.test(item.id))?.id||current);
 }
+function detectorMappingEditor(){
+  const catalog=metadata.detector_catalog;
+  const models=catalog.models;
+  const concepts=catalog.concepts.filter(item=>!["anything","custom"].includes(item.id));
+  const {d,body,footer}=dialog("Edit Detector Mappings","Choose which detectors and classes appear for each processor. These mappings are shared by DetailerX nodes on this server.");
+  d.classList.add("dx-mapping-dialog");
+  const grid=el("div","dx-mapping-grid"),pending=new Map();
+  const status=el("p","dx-help");
+  status.setAttribute("role","status");
+  body.append(grid,status);
+  const columns=["Detailer processors","Ultralytics detectors","Detector classes"].map(heading=>{
+    const column=el("section"),list=el("div","dx-mapping-list");
+    column.append(el("h3","",heading),list);
+    grid.append(column);
+    return {column,list};
+  });
+  const [processors,detectors,classes]=columns;
+  const search=el("input","dx-search");
+  search.placeholder="Filter detectors";
+  search.setAttribute("aria-label","Filter detectors");
+  detectors.column.insertBefore(search,detectors.list);
+  let concept=concepts.find(item=>item.id==="anus")||concepts[0],model=null,saving=false;
+  const key=(region,detector)=>JSON.stringify([region.id,detector.id]);
+  function mappedClasses(region,detector){
+    const entry=pending.get(key(region,detector));
+    const saved=catalog.overrides?.[region.id]?.[detector.id];
+    if(entry?.classes===null || (!entry&&saved===undefined)){
+      return (region.automatic_models||region.models).filter(item=>item.id===detector.id)
+        .map(item=>({id:item.class_id,label:item.class_label}));
+    }
+    return entry?entry.classes:saved;
+  }
+  function included(region,detector){
+    const entry=pending.get(key(region,detector));
+    return entry&&entry.classes!==null ? entry.enabled : mappedClasses(region,detector).length>0;
+  }
+  function setMapping(region,detector,enabled,selected){
+    pending.set(key(region,detector),{concept:region.id,detector:detector.id,classes:selected,enabled});
+    updateSave();
+  }
+  function updateSave(){
+    const incomplete=[...pending.values()].some(item=>item.enabled&&item.classes?.length===0);
+    save.disabled=saving||incomplete||!pending.size;
+    status.textContent=incomplete?"Select at least one class for each enabled detector.":"";
+  }
+  function renderProcessors(){
+    processors.list.replaceChildren(...concepts.map(item=>{
+      const select=button(item.label,()=>{
+        concept=item;
+        renderProcessors();renderDetectors();renderClasses();
+        processors.list.querySelector('[aria-pressed="true"]')?.focus();
+      });
+      select.setAttribute("aria-pressed",String(item===concept));
+      return select;
+    }));
+  }
+  function renderDetectors(){
+    const query=search.value.trim().toLowerCase();
+    detectors.list.replaceChildren();
+    for(const item of models.filter(item=>(item.label||item.id).toLowerCase().includes(query))){
+      const row=el("div","dx-mapping-item"),check=el("input");
+      check.type="checkbox";
+      check.checked=included(concept,item);
+      check.disabled=!item.classes?.length&&!check.checked;
+      check.setAttribute("aria-label",`Include ${item.label||item.id} for ${concept.label}`);
+      check.addEventListener("change",()=>{
+        const selected=check.checked?mappedClasses(concept,item):[];
+        model=item;
+        setMapping(concept,item,check.checked,selected);
+        renderDetectors();renderClasses();
+      });
+      const select=button(item.label||item.id,()=>{model=item;renderDetectors();renderClasses();});
+      select.setAttribute("aria-pressed",String(item===model));
+      row.append(check,select);
+      detectors.list.append(row);
+    }
+  }
+  function renderClasses(){
+    classes.list.replaceChildren();
+    if(!model){
+      classes.list.append(el("p","dx-help","Select a detector to see its classes."));
+      return;
+    }
+    const selected=mappedClasses(concept,model),enabled=included(concept,model);
+    classes.list.append(el("strong","",model.label||model.id));
+    if(!model.classes?.length)classes.list.append(el("p","dx-help","Refresh Detector Mappings in Settings to read the classes for this checkpoint."));
+    for(const item of model.classes||[]){
+      const row=el("label","dx-mapping-item"),check=el("input");
+      check.type="checkbox";check.disabled=!enabled;
+      check.checked=selected.some(choice=>choice.id===item.id&&choice.label===item.label);
+      check.addEventListener("change",()=>{
+        const current=mappedClasses(concept,model).filter(choice=>choice.id!==item.id);
+        if(check.checked)current.push({id:item.id,label:item.label});
+        setMapping(concept,model,true,current);
+      });
+      row.append(check,el("span","",`${item.id}: ${item.label}`));
+      classes.list.append(row);
+    }
+    const reset=button("Use Automatic Mapping",()=>{
+      setMapping(concept,model,false,null);
+      renderDetectors();renderClasses();
+    });
+    classes.list.append(reset);
+  }
+  const cancel=button("Cancel",()=>d.close());
+  const save=button("Save Mappings",async()=>{
+    saving=true;updateSave();cancel.disabled=true;
+    const changes=[...pending.values()].map(({concept,detector,classes})=>({concept,detector,classes}));
+    try{
+      const response=await api.fetchApi("/workflowx_configurator/detailer_x/detector_mappings",{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(changes),
+      });
+      if(!response.ok){
+        const message=await response.text();
+        let error=message;
+        try{error=JSON.parse(message).error||message;}catch{}
+        throw new Error(error||`Detector mapping request failed (${response.status}).`);
+      }
+      metadata.detector_catalog=(await response.json()).detector_catalog;
+      d.close();
+    }catch(error){
+      saving=false;updateSave();cancel.disabled=false;
+      status.textContent=error.message||String(error);
+    }
+  },"dx-primary");
+  d.addEventListener("cancel",event=>{if(saving)event.preventDefault();});
+  footer.append(cancel,save);
+  search.addEventListener("input",renderDetectors);
+  renderProcessors();renderDetectors();renderClasses();updateSave();
+}
+function detectorMappingControl(){
+  const control=el("div","dx-section");
+  const status=el("div","dx-help");
+  status.setAttribute("role","status");
+  const refresh=button("Refresh Detector Mappings",async()=>{
+    refresh.disabled=true;
+    status.textContent="Scanning detector checkpoints...";
+    try{
+      const response=await api.fetchApi("/workflowx_configurator/detailer_x/refresh_detector_mappings",{method:"POST"});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||"Unable to refresh detector mappings");
+      metadata.assets.ultralytics=result.assets;
+      metadata.detector_catalog=result.detector_catalog;
+      status.textContent=`Inspected ${result.scanned}, reused ${result.reused}, skipped ${result.failures.length}.`;
+      if(result.failures.length){
+        const details=el("details");
+        details.append(el("summary","","Skipped checkpoints"));
+        const failures=el("ul");
+        for(const failure of result.failures)failures.append(el("li","",`${failure.id}: ${failure.error}`));
+        details.append(failures);
+        status.append(details);
+      }
+    }catch(error){
+      status.textContent=error.message||String(error);
+    }finally{
+      refresh.disabled=false;
+    }
+  });
+  help(refresh,"Scan installed Ultralytics checkpoints for classes and update the region detector choices.");
+  control.append(refresh,button("Edit Detector Mappings",detectorMappingEditor),status);
+  return control;
+}
 function nodeSettings(node){
-  const state=node._dx.state,entry=structuredClone(state.entry),globalSeed=structuredClone(state.global_seed),globalPrompts=structuredClone(state.global_prompts),shared=structuredClone(state.sam),visible={...state.visible};let resetOrder=false;
+  const state=structuredClone(node._dx.state),entry=structuredClone(state.entry),globalSeed=structuredClone(state.global_seed),globalPrompts=structuredClone(state.global_prompts),shared=structuredClone(state.sam),visible={...state.visible};let resetOrder=false;
   const {d,form,body,footer}=dialog("Node Settings","Node-wide controls are grouped here. Global SAM is the inherited default; each detailer may use its detector directly or define a complete override.");
   const tabs=el("div","dx-tabs"),panel=el("section","dx-tab-panel"),names=[["flow","Flow"],["seed","Seed"],["prompts","Prompts"],["detailers","Detailers"],["sam","SAM"]],buttons={};
+  const mappingControl=detectorMappingControl();
   tabs.setAttribute("role","tablist");panel.setAttribute("role","tabpanel");panel.id=`dx-settings-panel-${node.id}`;body.append(tabs,panel);
   function show(name,focus=false){
     node._dx.settingsTab=name;panel.replaceChildren();panel.setAttribute("aria-labelledby",`dx-settings-${name}-${node.id}`);
@@ -386,8 +566,41 @@ function nodeSettings(node){
       const restoreSam=button("Restore SAM Defaults",()=>{Object.assign(shared,structuredClone(metadata.defaults.sam));show("sam");});help(restoreSam,"Restore the shipped shared SAM backend, checkpoint, enabled state, and device preference in this draft. Apply commits the change.");panel.append(restoreSam);
     }else{
       panel.append(el("p","dx-section-note","Visible does not mean enabled. Newly shown processors start off. Hiding a processor disables it while retaining advanced settings and its position."));
-      const more=button("Additional Detailers",()=>additionalDetailers(node,visible,()=>show("detailers")));help(more,"Choose additional concept-based detailers. Newly added rows appear disabled and retain their place when hidden.");panel.append(more,el("h3","","Visible processors"));
-      for(const processor of state.order){const row=el("label","dx-field"),input=el("input");input.type="checkbox";input.checked=visible[processor];const label=labelFor(state,processor);input.setAttribute("aria-label",`Show ${label}`);help(input,`Show ${label}. Newly shown processors start off; hiding disables execution.`);input.addEventListener("change",()=>visible[processor]=input.checked);row.append(el("span","",label),input);panel.append(row);}
+      const more=button("Additional Detailers",()=>additionalDetailers(node,state,visible,()=>show("detailers")));help(more,"Choose additional concept-based detailers. Newly added rows appear disabled and retain their place when hidden.");panel.append(more,mappingControl,el("h3","","Visible processors"));
+      const list=el("div","dx-processor-list");panel.append(list);
+      for(const processor of state.order){
+        const row=el("div","dx-processor-row"),visibility=el("label","dx-processor-label"),input=el("input");
+        const label=labelFor(state,processor);
+        input.type="checkbox";input.checked=Boolean(visible[processor]);
+        input.setAttribute("aria-label",`Show ${label}`);
+        input.addEventListener("change",()=>visible[processor]=input.checked);
+        const add=button("+",()=>{
+          const id=duplicatePass(state,processor);
+          visible[id]=true;
+          show("detailers");
+          panel.querySelector(`[data-copy-of="${id}"]`)?.focus();
+        });
+        add.dataset.copyOf=processor;add.setAttribute("aria-label",`Add another pass of ${label}`);
+        help(add,"Add another pass");
+        visibility.append(el("span","",label),input);
+        row.append(visibility,add);
+        if(Object.hasOwn(state.passes||{},processor)){
+          const remove=button("−",()=>{
+            const index=state.order.indexOf(processor);
+            state.order.splice(index,1);
+            delete state.passes[processor];
+            delete state.visible[processor];
+            delete visible[processor];
+            const next=state.order[index]??state.order[index-1];
+            show("detailers");
+            panel.querySelector(`[data-copy-of="${next}"]`)?.focus();
+          });
+          remove.setAttribute("aria-label",`Remove ${label}`);
+          help(remove,`Remove ${label} when you click Apply.`);
+          row.append(remove);
+        }
+        list.append(row);
+      }
       const reset=button(resetOrder?"Default order will apply":"Restore Default Order",()=>{resetOrder=true;reset.textContent="Default order will apply";});help(reset,"Restore the default processing order when Apply is clicked. Does not change visibility or execution toggles.");panel.append(reset);
     }
     if(focus)buttons[name]?.focus();
@@ -395,20 +608,22 @@ function nodeSettings(node){
   for(const [name,label] of names){const tab=button(label,()=>show(name));tab.id=`dx-settings-${name}-${node.id}`;tab.setAttribute("role","tab");tab.setAttribute("aria-controls",panel.id);help(tab,`Open ${label} node-wide settings.`);buttons[name]=tab;tabs.append(tab);}
   tabs.addEventListener("keydown",event=>{const index=names.findIndex(([name])=>name===node._dx.settingsTab);let next;if(event.key==="ArrowRight")next=(index+1)%names.length;else if(event.key==="ArrowLeft")next=(index-1+names.length)%names.length;else if(event.key==="Home")next=0;else if(event.key==="End")next=names.length-1;else return;event.preventDefault();show(names[next][0],true);});
   show(names.some(([name])=>name===node._dx.settingsTab)?node._dx.settingsTab:"flow");
-  footer.append(button("Cancel",()=>d.close()),button("Apply",()=>{if(!form.reportValidity())return;applyVisibility(state,visible);state.entry=entry;state.global_seed=globalSeed;state.global_prompts=globalPrompts;state.sam=shared;if(resetOrder)state.order=["upscaler",...DETAILERS,...Object.keys(state.extra_detailers||{}),...REALISM,"dlss5"];persist(node);render(node);d.close();},"dx-primary"));
+  footer.append(button("Cancel",()=>d.close()),button("Apply",()=>{if(!form.reportValidity())return;applyVisibility(state,visible);state.entry=entry;state.global_seed=globalSeed;state.global_prompts=globalPrompts;state.sam=shared;if(resetOrder)state.order=defaultPassOrder(state);node._dx.state=state;persist(node);render(node);d.close();},"dx-primary"));
 }
 function catalogDetailerSettings(state,concept){
   if(!concept)throw new Error("This catalog detailer is unavailable. Reinstall its detector asset or remove and re-add the detailer.");
-  const preferred=structuredClone(concept?.detailer_defaults||{}),preferredIds=preferred.class_ids||[];
-  const choice=concept?.models?.find(item=>item.id===preferred.detector&&(!preferredIds.length||preferredIds.includes(item.class_id)))||concept?.models?.[0];
-  const classIds=preferred.class_ids??(choice?[choice.class_id]:[]),classLabels=preferred.class_labels??(choice?[choice.class_label]:[]);
+  const preferred=structuredClone(concept.detailer_defaults||{}),preferredIds=preferred.class_ids||[];
+  const options=concept.models||[];
+  const choice=options.find(item=>item.id===preferred.detector&&(item.manual||!preferredIds.length||preferredIds.includes(item.class_id)))||options[0];
+  const matches=choice?.manual?options.filter(item=>item.id===choice.id):choice?[choice]:[];
+  const classIds=matches.map(item=>item.class_id),classLabels=matches.map(item=>item.class_label);
   return {...structuredClone(metadata.defaults.anything),...structuredClone(state.preset?.values?.anything||state.preset?.values?.hand||{}),
     ...preferred,label:`${concept.label} detailer`,catalog_id:concept.id,catalog_revision:concept.detailer_revision||0,
-    detector:preferred.detector||choice?.id||"",class_ids:classIds,class_labels:classLabels,
+    detector:choice?.id||"",class_ids:classIds,class_labels:classLabels,
     prompt:concept.prompt,mask_concept:concept.mask_concept,enabled:false};
 }
-function additionalDetailers(node,visible,onApply){
-  const state=node._dx.state,catalog=metadata.detector_catalog?.concepts||[],selected=new Set(Object.keys(state.extra_detailers||{}).filter(id=>state.visible?.[id])),created={};
+function additionalDetailers(node,state,visible,onApply){
+  const catalog=metadata.detector_catalog?.concepts||[],selected=new Set(Object.keys(state.extra_detailers||{}).filter(id=>visible[id])),created={};
   const {d,body,footer}=dialog("Additional Detailers","Select catalogued concepts or create repeatable custom detailers. Newly shown rows start disabled.");
   const customName=el("input");customName.placeholder="Custom detailer name";customName.maxLength=120;customName.setAttribute("aria-label","Custom detailer name");
   const add=button("Create Custom Detailer",()=>{const label=customName.value.trim();if(!label){customName.setCustomValidity("Enter a display name");customName.reportValidity();return;}customName.setCustomValidity("");const id=`detailer:custom:${crypto.randomUUID()}`,copy=structuredClone(state.anything);copy.label=label;copy.catalog_id="custom";copy.enabled=false;created[id]=copy;selected.add(id);customName.value="";draw();});
@@ -416,7 +631,7 @@ function additionalDetailers(node,visible,onApply){
   function choice(id,label,description){const row=el("label","dx-field"),input=el("input");input.type="checkbox";input.checked=selected.has(id);help(input,description);input.addEventListener("change",()=>input.checked?selected.add(id):selected.delete(id));row.append(el("span","",label),input);return row;}
   function draw(){body.replaceChildren(el("h3","","Create custom detailer"),customName,add);const customs=[...Object.entries(state.extra_detailers||{}),...Object.entries(created)].filter(([id])=>id.startsWith("detailer:custom:"));if(customs.length){body.append(el("h3","","Custom detailers"));for(const [id,item] of customs)body.append(choice(id,item.label,"Show this saved custom detailer. Hiding retains its configuration and order."));}for(const group of metadata.detector_catalog?.groups||[]){body.append(el("h3","",group));for(const concept of catalog.filter(c=>c.group===group&&!c.builtin)){const id=`detailer:${concept.id}`;body.append(choice(id,concept.label,`${concept.prompt}${concept.broad?" Broad detections may create large crops.":""}`));}}}
   draw();
-  footer.append(button("Cancel",()=>d.close()),button("Apply",()=>{state.extra_detailers??={};Object.assign(state.extra_detailers,created);for(const id of selected){if(!state.extra_detailers[id]){const concept=catalog.find(c=>`detailer:${c.id}`===id);state.extra_detailers[id]=catalogDetailerSettings(state,concept);}if(!state.order.includes(id))state.order.splice(Math.max(0,state.order.findIndex(n=>REALISM.includes(n))),0,id);visible[id]=true;}for(const id of Object.keys(state.extra_detailers))if(!selected.has(id))visible[id]=false;persist(node);render(node);d.close();onApply?.();},"dx-primary"));
+  footer.append(button("Cancel",()=>d.close()),button("Apply",()=>{state.extra_detailers??={};Object.assign(state.extra_detailers,created);for(const id of selected){if(!state.extra_detailers[id]){const concept=catalog.find(c=>`detailer:${c.id}`===id);state.extra_detailers[id]=catalogDetailerSettings(state,concept);}if(!state.order.includes(id))state.order.splice(Math.max(0,state.order.findIndex(n=>REALISM.includes(n))),0,id);visible[id]=true;}for(const id of Object.keys(state.extra_detailers))if(!selected.has(id))visible[id]=false;d.close();onApply?.();},"dx-primary"));
 }
 function dragHandle(node,name,row){
   const x=node._dx,label=labelFor(x.state,name),handle=button("⠿",()=>{},"dx-drag");handle.draggable=true;handle.setAttribute("aria-label",`Move ${label}`);
@@ -446,9 +661,65 @@ function optionLabel(key,value){
 function field(section,key,object,onEdit){
   const display=section==="global_prompts"?(key==="enabled"?"Enable Global Prompts":`Global ${title(key)} Prompt`):title(key),row=el("label","dx-field"),caption=el("span","",display);row.append(caption);
   const kind=assetKind(section,key);let control;
-  if(kind){let choices=section==="sam"&&key==="model"&&object.backend==="sam3.1"?(metadata.sam3_checkpoints||[]):metadata.assets[kind];const concept=key==="detector"&&object.catalog_id&&object.catalog_id!=="anything"?metadata.detector_catalog?.concepts?.find(c=>c.id===object.catalog_id):null;if(concept){const ids=new Set(concept.models.map(m=>m.id));choices=choices.filter(item=>ids.has(item.id)||item.id===object.detector);}control=button(object[key],()=>searchable(title(key),choices,object[key],async v=>{object[key]=v;control.textContent=v;if(key==="detector"){if(concept){const match=concept.models.find(m=>m.id===v);if(match){object.class_ids=[match.class_id];object.class_labels=[match.class_label];}}else{const model=await detectorInfo(v);object.class_ids=model?.classes?.map(c=>c.id)||[];object.class_labels=model?.classes?.map(c=>c.label)||[];}}onEdit?.(key,object[key]);}),"dx-model");}
+  if(kind){
+    control=button(object[key],()=>{
+      let choices=section==="sam"&&key==="model"&&object.backend==="sam3.1"
+        ?(metadata.sam3_checkpoints||[]):metadata.assets[kind];
+      const concept=key==="detector"&&object.catalog_id!=="anything"&&object.catalog_id!=="custom"
+        ?metadata.detector_catalog?.concepts?.find(item=>item.id===object.catalog_id):null;
+      if(concept){
+        const ids=new Set(concept.models.map(item=>item.id));
+        const overrides=metadata.detector_catalog.overrides?.[concept.id]||{};
+        choices=choices.filter(item=>ids.has(item.id)||(item.id===object.detector&&!Object.hasOwn(overrides,item.id)));
+      }
+      searchable(title(key),choices,object[key],async value=>{
+        if(key==="detector"&&(value!==object.detector||concept?.models.some(item=>item.id===value&&item.manual))){
+          let classes;
+          try{
+            if(concept){
+              const matches=concept.models.filter(item=>item.id===value);
+              classes=(matches[0]?.discovered||matches[0]?.manual?matches:matches.slice(0,1))
+                .map(item=>({id:item.class_id,label:item.class_label}));
+            }else{
+              const model=await detectorInfo(value);
+              classes=model?.classes||[];
+            }
+          }catch(error){
+            control.title=error.message||String(error);
+            return;
+          }
+          object.class_ids=classes.map(item=>item.id);
+          object.class_labels=classes.map(item=>item.label);
+        }
+        object[key]=value;
+        control.textContent=value;
+        onEdit?.(key,value);
+      });
+    },"dx-model");
+  }
   else if(optionsFor(section,key)){control=el("select");for(const v of optionsFor(section,key)){const o=el("option","",optionLabel(key,v));o.value=v;control.append(o);}control.value=object[key];control.addEventListener("change",()=>{object[key]=typeof object[key]==="number"?Number(control.value):control.value;control.setAttribute("aria-description",helpText(section,key,object[key]));});}
   else if(typeof object[key]==="boolean"){control=el("input");control.type="checkbox";control.checked=object[key];control.addEventListener("change",()=>object[key]=control.checked);}
+  else if(key==="blend_strength"){
+    const slider=el("div","dx-range"),readout=el("output");
+    control=el("input");
+    const [min,max,step]=metadata.ranges.blend_strength;
+    Object.assign(control,{type:"range",min,max,step,value:object[key]});
+    const updateReadout=()=>{
+      const percent=`${control.value}%`;
+      readout.textContent=percent;
+      control.setAttribute("aria-valuetext",percent);
+    };
+    control.addEventListener("input",()=>{
+      object[key]=Number(control.value);
+      updateReadout();
+    });
+    updateReadout();
+    slider.append(control,readout);
+    help(control,helpText(section,key,object[key]));
+    control.setAttribute("aria-label",display);
+    row.append(slider);
+    return row;
+  }
   else if(typeof object[key]==="number"){control=el("input");control.type="number";const [min,max,step]=metadata.ranges[key]||[0,Number.MAX_SAFE_INTEGER,1];Object.assign(control,{min,max,step,value:object[key],required:true});control.addEventListener("input",()=>{if(control.value!==""&&control.checkValidity())object[key]=Number(control.value);});}
   else {control=el(["prompt","negative_prompt"].includes(key)||section==="global_prompts"?"textarea":"input");control.value=object[key];control.addEventListener("input",()=>object[key]=control.value);}
   help(control,helpText(section,key,object[key])+(kind?` Current asset: ${object[key]}`:""));help(caption,helpText(section,key));
@@ -461,10 +732,10 @@ function presetGear(node){
   const {d,form,body,footer}=dialog("Model preset defaults","Save and Apply updates this node and the reusable local library. Other nodes keep their own saved snapshots. Only model-related detailer settings are changed.");
   const name=el("input");name.value=draft.label;name.required=true;name.maxLength=120;name.setAttribute("aria-label","Preset name");help(name,"Name used in the model preset selector. Save As creates an independent preset.");
   const family=el("select");for(const v of ["sdxl","qwen","flux","klein","zimage","krea2","custom"]){const o=el("option","",v);o.value=v;family.append(o);}family.value=draft.family;family.setAttribute("aria-label","Preset family");help(family,"Family used for mismatch warnings. Does not load or modify the connected model.");
-  const scope=el("select");for(const v of ["all",...DETAILERS]){const o=el("option","",v==="all"?"All detailers — edit shared values":LABELS[v]);o.value=v;scope.append(o);}scope.value="all";scope.setAttribute("aria-label","Edit detailer defaults");help(scope,"All detailers changes only fields you edit. Choose a detailer to view or edit its individual preset values.");
+  const scope=el("select");for(const v of ["all",...profileStages(state)]){const o=el("option","",v==="all"?"All detailers — edit shared values":labelFor(state,v));o.value=v;scope.append(o);}scope.value="all";scope.setAttribute("aria-label","Edit detailer defaults");help(scope,"All detailers changes only fields you edit. Choose a detailer to view or edit its individual preset values.");
   const fields=el("div"),error=el("p","dx-error");error.setAttribute("role","alert");
   body.append(el("p","dx-help","Preset name"),name,el("p","dx-help","Family"),family,el("p","dx-help","Values to edit"),scope,fields,error);
-  function populate(){fields.replaceChildren();const selected=scope.value;const object=selected==="all"?structuredClone(draft.values.face):draft.values[selected];for(const key of PRESET_FIELDS){const row=field("face",key,object,(k,v)=>{if(selected==="all")for(const n of DETAILERS)draft.values[n][k]=v;});if(selected==="all"&&DETAILERS.some(n=>draft.values[n][key]!==object[key]))row.append(el("small","dx-help","Mixed values — editing applies to all"));fields.append(row);}}
+  function populate(){fields.replaceChildren();const selected=scope.value;const object=selected==="all"?structuredClone(draft.values.face):draft.values[selected];for(const key of PRESET_FIELDS){const row=field("face",key,object,(k,v)=>{if(selected==="all")for(const n of profileStages(state))draft.values[n][k]=v;});if(selected==="all"&&profileStages(state).some(n=>draft.values[n][key]!==object[key]))row.append(el("small","dx-help","Mixed values — editing applies to all"));fields.append(row);}}
   scope.addEventListener("change",populate);populate();
   async function save(asNew){
     if(!form.reportValidity())return;
@@ -477,14 +748,15 @@ function presetGear(node){
     catch(e){error.textContent=e.message;}finally{for(const b of footer.children)b.disabled=false;}
   }
   const builtin=(metadata.builtins||[]).find(p=>p.id===draft.id);
-  footer.append(button(builtin?"Restore Built-in Defaults":"Reset to Saved Baseline",()=>{draft.values=structuredClone((builtin||baseline).values);draft.family=(builtin||baseline).family;family.value=draft.family;populate();}),button("Cancel",()=>d.close()),button("Save As",()=>save(true)),button("Save and Apply",()=>save(false),"dx-primary"));
+  footer.append(button(builtin?"Restore Built-in Defaults":"Reset to Saved Baseline",()=>{draft.values=Object.fromEntries(profileStages(state).map(id=>{const values=(builtin||baseline).values;return [id,structuredClone(values[id]||values[stageType(state,id)]||values.anything)];}));draft.family=(builtin||baseline).family;family.value=draft.family;populate();}),button("Cancel",()=>d.close()),button("Save As",()=>save(true)),button("Save and Apply",()=>save(false),"dx-primary"));
 }
 function gear(node,section){
+  const kind=stageType(node._dx.state,section),pass=node._dx.state.passes?.[section];
   const source=stage(node._dx.state,section),draft=structuredClone(source),detailer=isDetailer(node._dx.state,section);
   const label=labelFor(node._dx.state,section),{d,form,body,footer}=dialog(`${label} settings`,detailer?"Configure detection, masking and enhancement. Global SAM is the inherited default; this detailer may use detector-only masking or a complete override.":"Changes apply to this processor when you choose Apply.");
   const effectiveBackend=()=>draft.sam_strategy==="detector_only"||draft.sam_strategy==="inherit"&&!node._dx.state.sam.enabled?null:draft.sam_strategy==="override"?draft.sam_override.backend:node._dx.state.sam.backend;
   function samPanel(target){
-    const box=el("fieldset"),legend=el("legend","","Masking strategy");box.append(legend,field(section,"sam_strategy",draft,()=>populate()));
+    const box=el("fieldset"),legend=el("legend","","Masking strategy");box.append(legend,field(kind,"sam_strategy",draft,()=>populate()));
     if(draft.sam_strategy==="inherit")box.append(el("p","dx-help",node._dx.state.sam.enabled?`Using global ${node._dx.state.sam.backend} · ${node._dx.state.sam.model}`:"Global SAM is disabled; this detailer will use its detector mask."));
     else if(draft.sam_strategy==="detector_only")box.append(el("p","dx-help","Use the selected Ultralytics BBOX or SEGM proposal directly; no SAM checkpoint is loaded."));
     else{
@@ -493,14 +765,14 @@ function gear(node,section){
     }
     const backend=effectiveBackend();
     if(backend==="sam3.1"){
-      box.append(field(section,"sam3_mode",draft,()=>populate()));
-      if(!["concept_only","bbox_controlled"].includes(draft.sam3_mode))box.append(field(section,"sam3_constraint",draft));
+      box.append(field(kind,"sam3_mode",draft,()=>populate()));
+      if(!["concept_only","bbox_controlled"].includes(draft.sam3_mode))box.append(field(kind,"sam3_constraint",draft));
       if(draft.sam3_mode!=="refine_detector"){
-        box.append(field(section,"mask_concept",draft));
+        box.append(field(kind,"mask_concept",draft));
         const useClass=button("Use selected class concept",()=>{const concept=metadata.detector_catalog?.concepts?.find(c=>c.id===draft.catalog_id)?.mask_concept,labels=[...new Set(draft.class_labels||[])].filter(Boolean);draft.mask_concept=concept||labels.join(" or ");populate();});
         useClass.disabled=!(metadata.detector_catalog?.concepts?.find(c=>c.id===draft.catalog_id)?.mask_concept||(draft.class_labels||[]).length);help(useClass,"Replace the draft mask concept with the catalog's canonical concept, or the currently selected detector class label when no catalog mapping exists.");box.append(useClass);
       }
-      box.append(field(section,"sam3_threshold",draft),field(section,"sam3_refine_iterations",draft));
+      box.append(field(kind,"sam3_threshold",draft),field(kind,"sam3_refine_iterations",draft));
     }
     target.append(box);
   }
@@ -509,7 +781,7 @@ function gear(node,section){
   function appendDetailerField(target,key){
     if(!Object.hasOwn(draft,key))return;
     if(key==="class_ids"){target.append(classSelector(draft));return;}
-    target.append(field(section,key,draft,key==="detector"?()=>populate():undefined));
+    target.append(field(kind,key,draft,key==="detector"?()=>populate():undefined));
   }
   function detailerEditor(){
     const tabs=el("div","dx-tabs"),panel=el("section","dx-tab-panel"),buttons={};
@@ -534,8 +806,8 @@ function gear(node,section){
     tabs.addEventListener("keydown",event=>{const current=node._dx.detailerSettingsTabs[section],index=DETAILER_GEAR_TABS.findIndex(tab=>tab.id===current);let next;if(event.key==="ArrowRight")next=(index+1)%DETAILER_GEAR_TABS.length;else if(event.key==="ArrowLeft")next=(index-1+DETAILER_GEAR_TABS.length)%DETAILER_GEAR_TABS.length;else if(event.key==="Home")next=0;else if(event.key==="End")next=DETAILER_GEAR_TABS.length-1;else return;event.preventDefault();show(DETAILER_GEAR_TABS[next].id,true);});
     body.append(tabs,panel);show(node._dx.detailerSettingsTabs[section]);
   }
-  function populate(){body.replaceChildren();if(detailer){detailerEditor();return;}if(node._dx.state.global_seed?.enabled&&Object.hasOwn(draft,"seed"))body.append(el("p","dx-help",`Global seed override is active (${node._dx.state.global_seed.mode}). Local seed values are retained but are not currently used.`));for(const key of Object.keys(draft)){if(key==="enabled"||key==="label"||key==="catalog_id"||key==="class_labels"||key==="sam_strategy"||key==="sam_override"||key.startsWith("sam3_")||key==="mask_concept"||(section==="dlss5"&&(key==="detail"||key==="color")))continue;if(section==="dlss5"&&key==="enable_dlaa_reconstruction"&&!String(draft.upscaling_mode).startsWith("1x"))continue;if(key==="class_ids"){body.append(classSelector(draft));continue;}const refresh=section==="dlss5"&&["upscaling_mode","enable_dlaa_reconstruction"].includes(key)?()=>populate():key==="detector"?()=>populate():undefined;const row=field(section,key,draft,refresh);if(section==="dlss5"&&key==="model_preset"&&String(draft.upscaling_mode).startsWith("1x")&&!draft.enable_dlaa_reconstruction){const control=row.querySelector("select,button,input");if(control)control.disabled=true;row.append(el("small","dx-help","Retained but inactive while 1x DLAA reconstruction is disabled."));}body.append(row);}if(section==="dlss5"){const composite=el("fieldset"),legend=el("legend","","Post-composite");composite.append(legend,el("p","dx-section-note","These controls blend the completed DLSS result with the source after neural rendering. They are not additional DLSS model parameters."),field(section,"detail",draft),field(section,"color",draft));body.append(composite);}
-    if(section==="temperature"){
+  function populate(){body.replaceChildren();if(detailer){detailerEditor();return;}if(node._dx.state.global_seed?.enabled&&Object.hasOwn(draft,"seed"))body.append(el("p","dx-help",`Global seed override is active (${node._dx.state.global_seed.mode}). Local seed values are retained but are not currently used.`));for(const key of Object.keys(draft)){if(key==="apply_to"||key==="mask_feather"||key==="enabled"||key==="label"||key==="catalog_id"||key==="class_labels"||key==="sam_strategy"||key==="sam_override"||key.startsWith("sam3_")||key==="mask_concept"||(kind==="dlss5"&&(key==="detail"||key==="color")))continue;if(kind==="dlss5"&&key==="enable_dlaa_reconstruction"&&!String(draft.upscaling_mode).startsWith("1x"))continue;if(key==="class_ids"){body.append(classSelector(draft));continue;}const refresh=kind==="dlss5"&&["upscaling_mode","enable_dlaa_reconstruction"].includes(key)?()=>populate():key==="detector"?()=>populate():undefined;const row=field(kind,key,draft,refresh);if(kind==="dlss5"&&key==="model_preset"&&String(draft.upscaling_mode).startsWith("1x")&&!draft.enable_dlaa_reconstruction){const control=row.querySelector("select,button,input");if(control)control.disabled=true;row.append(el("small","dx-help","Retained but inactive while 1x DLAA reconstruction is disabled."));}body.append(row);}if(kind==="dlss5"){const composite=el("fieldset"),legend=el("legend","","Post-composite");composite.append(legend,el("p","dx-section-note","These controls blend the completed DLSS result with the source after neural rendering. They are not additional DLSS model parameters."),field(kind,"detail",draft),field(kind,"color",draft));body.append(composite);}
+    if(kind==="temperature"){
       const presets=[[2000,"Candlelight"],[2700,"Warm Bulb"],[3200,"Tungsten"],[4000,"Warm White"],[5000,"Daylight"],[5500,"Flash"],[6500,"Neutral"],[7500,"Cloudy"],[9000,"Shade"]];
       const selector=el("select");selector.setAttribute("aria-label","Source temperature preset");
       for(const [v,label] of [...presets,["custom","Custom"]]){const o=el("option","",v==="custom"?label:`${v} K — ${label}`);o.value=v;selector.append(o);}
@@ -544,20 +816,34 @@ function gear(node,section){
       const numeric=body.querySelector('input');selector.addEventListener('change',()=>{if(selector.value!=="custom"){draft.kelvin=Number(selector.value);numeric.value=draft.kelvin;}numeric.focus();});
       numeric.addEventListener('input',()=>selector.value='custom');body.prepend(selector);
     }
+    if(REALISM.includes(kind)){
+      const region=field(kind,"apply_to",draft);
+      region.querySelector("select").addEventListener("change",populate);
+      body.append(region);
+      if(draft.apply_to!=="Whole image"){
+        const row=el("label","dx-field"),radius=el("input");
+        Object.assign(radius,{type:"number",min:0,step:1,required:true,value:draft.mask_feather});
+        radius.addEventListener("input",()=>{
+          if(radius.validity.valid)draft.mask_feather=radius.valueAsNumber;
+        });
+        row.append(el("span","","Feather (px)"),radius);
+        body.append(row);
+      }
+    }
   }
   populate();
-  if(section==="neural_grain"){
+  if(kind==="neural_grain"){
     const note=el("div","dx-citation","Neural Film Grain Rendering — Gwilherm Lesné, Yann Gousseau, Saïd Ladjal, Alasdair Newson. ");
     for(const [label,url] of [["Paper","https://doi.org/10.1111/cgf.70076"],["Project repository","https://github.com/Gwilherm-LESNE/Neural_Film_Grain_Rendering"]]){const a=el("a","",label);a.href=url;a.target="_blank";a.rel="noopener noreferrer";note.append(a,document.createTextNode(" · "));}footer.append(note);
   }
   const hide=button("Hide processor",()=>{const saved=stage(node._dx.state,section);saved.enabled=false;node._dx.state.visible[section]=false;persist(node);render(node);d.close();});help(hide,"Disable and hide this processor without applying dialog drafts. Its saved settings and processing-order position are retained.");footer.append(hide);
-  if(section.startsWith("detailer:custom:")){
-    const remove=button("Delete custom",()=>{if(!confirm(`Delete ${label}? Its saved settings will be permanently removed.`))return;delete node._dx.state.extra_detailers[section];delete node._dx.state.visible[section];node._dx.state.order=node._dx.state.order.filter(name=>name!==section);node._dx.state.cache_epoch=(node._dx.state.cache_epoch||0)+1;persist(node);render(node);d.close();});help(remove,"Permanently delete this custom detailer after confirmation. Other processors are unaffected.");footer.append(remove);
+  if(pass||section.startsWith("detailer:custom:")){
+    const remove=button(pass?"Delete pass":"Delete custom",()=>{if(!confirm(`Delete ${label}? Its saved settings will be permanently removed.`))return;if(pass)delete node._dx.state.passes[section];else delete node._dx.state.extra_detailers[section];delete node._dx.state.visible[section];node._dx.state.order=node._dx.state.order.filter(name=>name!==section);node._dx.state.cache_epoch=(node._dx.state.cache_epoch||0)+1;persist(node);render(node);d.close();});help(remove,"Permanently delete this custom detailer after confirmation. Other processors are unaffected.");footer.append(remove);
   }
-  footer.append(button("Restore workflow defaults",()=>{try{const enabled=draft.enabled;let restored;if(section.startsWith("detailer:custom:")){const identity=Object.fromEntries(["label","catalog_id","detector","class_ids","class_labels","prompt","prompt_mode","negative_prompt","negative_prompt_mode","mask_concept"].map(key=>[key,structuredClone(draft[key])]));restored={...structuredClone(metadata.defaults.anything),...identity};}else if(section.startsWith("detailer:")){const concept=metadata.detector_catalog?.concepts?.find(item=>`detailer:${item.id}`===section);restored=catalogDetailerSettings(node._dx.state,concept);}else restored=structuredClone(metadata.defaults[section]);Object.assign(draft,restored,{enabled});populate();}catch(error){report(node,error);}}),button("Cancel",()=>d.close()),button("Apply",()=>{if(!form.reportValidity())return;if(section.startsWith("detailer:"))node._dx.state.extra_detailers[section]=draft;else node._dx.state[section]=draft;persist(node);render(node);d.close();},"dx-primary"));
+  footer.append(button("Restore workflow defaults",()=>{try{const enabled=draft.enabled;let restored;if(pass && pass.origin.startsWith("detailer:") && !pass.origin.startsWith("detailer:custom:")){restored=catalogDetailerSettings(node._dx.state,metadata.detector_catalog?.concepts?.find(c=>`detailer:${c.id}`===pass.origin));}else if((pass?.origin??section).startsWith("detailer:custom:")){const identity=Object.fromEntries(["label","catalog_id","detector","class_ids","class_labels","prompt","prompt_mode","negative_prompt","negative_prompt_mode","mask_concept"].map(key=>[key,structuredClone(draft[key])]));restored={...structuredClone(metadata.defaults.anything),...identity};}else if(section.startsWith("detailer:")){const concept=metadata.detector_catalog?.concepts?.find(item=>`detailer:${item.id}`===section);restored=catalogDetailerSettings(node._dx.state,concept);}else restored=structuredClone(metadata.defaults[kind]);Object.assign(draft,restored,{enabled});populate();}catch(error){report(node,error);}}),button("Cancel",()=>d.close()),button("Apply",()=>{if(!form.reportValidity())return;if(pass)pass.settings=draft;else if(section.startsWith("detailer:"))node._dx.state.extra_detailers[section]=draft;else node._dx.state[section]=draft;persist(node);render(node);d.close();},"dx-primary"));
 }
 function classSelector(draft){const row=el("div","dx-field"),wrap=el("div"),model=metadata.detector_catalog?.models?.find(m=>m.id===draft.detector),classes=model?.classes||[];row.append(el("span","","Detector classes"));for(const item of classes){const label=el("label",""),input=el("input");input.type="checkbox";input.checked=(draft.class_ids||[]).includes(item.id);input.addEventListener("change",()=>{const chosen=new Set(draft.class_ids||[]);input.checked?chosen.add(item.id):chosen.delete(item.id);draft.class_ids=[...chosen];draft.class_labels=draft.class_ids.map(id=>classes.find(c=>c.id===id)?.label||String(id));});label.append(input,document.createTextNode(` ${item.id}: ${item.label}`));wrap.append(label,el("br"));}if(!classes.length)wrap.append(el("small","dx-help","No class metadata is available. The detector will use all returned classes."));row.append(wrap);return row;}
-function toggle(state,key,callback,label){const b=button(state[key]?"✓":"",()=>{state[key]=!state[key];callback();},"dx-toggle");help(b,`${label}. ${helpText("stage","enabled")}`);b.setAttribute("role","switch");b.setAttribute("aria-checked",String(state[key]));b.setAttribute("aria-label",label);return b;}
+function toggle(state,key,callback,label,description){const b=button(state[key]?"✓":"",()=>{state[key]=!state[key];callback();},"dx-toggle");help(b,description);b.setAttribute("role","switch");b.setAttribute("aria-checked",String(state[key]));b.setAttribute("aria-label",label);return b;}
 function render(node){
   const x=node._dx;if(!x)return;const {root,state}=x;root.replaceChildren();x.refineButtons=[];
   renderEntry(node);
@@ -573,13 +859,14 @@ function render(node){
   for(const name of rows(state)){
     const s=stage(state,name),label=labelFor(state,name),row=el("div",`dx-row${!s.enabled?" dx-off":""}`);
     row.setAttribute("data-stage",name);if(x.progress?.stage===name)row.setAttribute("data-run-state",x.progress.state);
-    row.append(dragHandle(node,name,row),toggle(s,"enabled",()=>{persist(node);render(node);},`${label} enabled`));
-    row.append(el("span","dx-label",label));
-    if(name==="upscaler"){
+    const description=stageDescription(state,name);
+    row.append(dragHandle(node,name,row),toggle(s,"enabled",()=>{persist(node);render(node);},`${label} enabled`,description));
+    row.append(help(el("span","dx-label",label),description));
+    if(stageType(state,name)==="upscaler"){
       const b=button(s.model.split("/").at(-1),()=>searchable("Upscale model",metadata.assets.upscale_models,s.model,v=>{s.model=v;persist(node);render(node);}),"dx-model");help(b,`${helpText(name,"model")} Current: ${s.model}`);row.append(b);
     }else if(isDetailer(state,name)){
       const wrap=el("label","dx-number"),input=el("input");input.type="number";Object.assign(input,{min:0,max:1,step:0.01,value:s.denoise});help(input,helpText(name,"denoise"));input.setAttribute("aria-label",`${label} denoise`);input.addEventListener("input",()=>{if(input.checkValidity()&&input.value!==""){s.denoise=Number(input.value);persist(node);}});input.addEventListener("change",()=>{if(!input.checkValidity()||input.value==="")input.value=s.denoise;});wrap.append(el("span","","Denoise"),input);row.append(wrap);
-    }else if(name==="dlss5"){
+    }else if(stageType(state,name)==="dlss5"){
       const b=button(s.upscaling_mode,()=>searchable("DLSS5 upscaling mode",metadata.choices.upscaling_mode.map(v=>({id:v,label:v})),s.upscaling_mode,v=>{s.upscaling_mode=v;persist(node);render(node);}),"dx-model");help(b,helpText(name,"upscaling_mode"));row.append(b);
     }else row.append(el("span"));
     const refine=button("▶",()=>selectiveMenu(node,name,refine),"dx-refine");help(refine,`Choose how to run only ${label}: use the original input, reuse its previous output mask when available, or remask the latest output. Other DetailerX processors do not run. If no input is retained, Original evaluates only the connected ancestors required to supply the image.`);refine.setAttribute("aria-label",`Selectively refine with ${label}`);x.refineButtons.push(refine);row.append(refine);

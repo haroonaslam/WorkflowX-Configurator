@@ -133,6 +133,42 @@
       }
     },
     {
+      "key": "id_ex_prompt",
+      "label": "ID Ex Prompt",
+      "folder": "ID Ex Prompt",
+      "media_type": "image",
+      "enabled_formats": [
+        "json",
+        "natural"
+      ],
+      "default_format": "json",
+      "enabled_generation_types": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "default_generation_type": "text_to_image",
+      "negative_supported": false,
+      "generation_format_instruction_files": {
+        "text_to_image": {
+          "natural": [
+            "Supporting/natural_generation.md"
+          ],
+          "json": [
+            "Supporting/json_generation.md"
+          ]
+        },
+        "image_to_image": {
+          "natural": [
+            "Supporting/natural_editing.md"
+          ],
+          "json": [
+            "Supporting/json_editing.md"
+          ]
+        }
+      },
+      "builtin": true
+    },
+    {
       "key": "moss_image",
       "label": "MOSS-Image",
       "folder": "MOSS-Image",

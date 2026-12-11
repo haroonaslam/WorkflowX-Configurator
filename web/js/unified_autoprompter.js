@@ -245,6 +245,7 @@ const FALLBACK_PROFILES = [
   { key: "moss_image", label: "MOSS-Image", bbox_mode: "moss_image", formats: { natural: fallbackRule(true), tags: fallbackRule(false), json: fallbackRule(true) }, default_format: "natural", negative_supported: true, json_supported: true, media_type: "image", notes: "" },
   { key: "fibo2", label: "FIBO 2", bbox_mode: "", formats: { natural: fallbackRule(true), tags: fallbackRule(false), json: fallbackRule(true) }, default_format: "natural", negative_supported: true, json_supported: true, media_type: "image", notes: "" },
   { key: "minimax_h3_image", label: "MiniMax H3 Image", bbox_mode: "", formats: { natural: fallbackRule(true), tags: fallbackRule(false), json: fallbackRule(true) }, default_format: "natural", negative_supported: false, json_supported: true, media_type: "image", notes: "" },
+  { key: "id_ex_prompt", label: "ID Ex Prompt", bbox_mode: "", formats: { natural: fallbackRule(true), tags: fallbackRule(false), json: fallbackRule(true) }, default_format: "json", negative_supported: false, json_supported: true, media_type: "image", notes: "" },
   { key: "z_image", label: "Z-Image", formats: { natural: fallbackRule(true), tags: fallbackRule(false), json: fallbackRule(false) }, default_format: "natural", negative_supported: true, json_supported: false, media_type: "image", notes: "" },
   { key: "wan2_2", label: "WAN 2.2", formats: { natural: fallbackRule(true), tags: fallbackRule(false), json: fallbackRule(false) }, default_format: "natural", negative_supported: true, json_supported: false, media_type: "video", notes: "" },
   { key: "ltx_2_3", label: "LTX 2.3", formats: { natural: fallbackRule(true), tags: fallbackRule(false), json: fallbackRule(false) }, default_format: "natural", negative_supported: true, json_supported: false, media_type: "video", notes: "" },
@@ -7702,6 +7703,11 @@ try{const response=await fetch(`${JSONX_ROUTE}/generate`,{method:"POST",headers:
 
   targetSelect.addEventListener("change", () => {
     state.target_model = targetSelect.value;
+    if (state.target_model === "id_ex_prompt") {
+      const profile = activeProfile();
+      state.prompt_format = profile.default_format;
+      state.generation_type = profile.default_generation_type || "text_to_image";
+    }
     state.final_prompt = "";
     refreshFormats();
   });

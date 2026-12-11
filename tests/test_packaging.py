@@ -11,6 +11,8 @@ import types
 import zipfile
 import io
 import pytest
+import numpy as np
+import torch
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -120,8 +122,10 @@ def test_combined_package_exports_workflowx_and_afj_nodes():
         getattr(comfy_io, "MatchType", None), "Template"
     )
     supports_assembler = hasattr(getattr(comfy_io, "Autogrow", None), "TemplateNames")
-    assert len(module.NODE_CLASS_MAPPINGS) == 84 + supports_toggle_x + 3 * supports_assembler
+    assert len(module.NODE_CLASS_MAPPINGS) == 86 + supports_toggle_x + 3 * supports_assembler
+    assert module.NODE_CLASS_MAPPINGS["WorkflowX_SizesX"].RETURN_TYPES == ("INT", "INT", "LATENT")
     assert module.NODE_CLASS_MAPPINGS["WorkflowX_RetainFaceX"].RETURN_TYPES == ("LATENT", "MASK")
+    assert module.NODE_CLASS_MAPPINGS["WorkflowX_RetainX"].RETURN_TYPES == ("LATENT", "MASK")
     assert module.NODE_CLASS_MAPPINGS["CodeX"].RETURN_TYPES == ("STRING",)
     if supports_toggle_x:
         controller = module.NODE_CLASS_MAPPINGS["WorkflowXToggleXController"]
@@ -308,6 +312,75 @@ def test_combined_package_exports_workflowx_and_afj_nodes():
     assert module.NODE_DISPLAY_NAME_MAPPINGS["WorkflowX_Downloader"] == "WorkflowX Downloader"
     assert module.NODE_CLASS_MAPPINGS["WorkflowX_Downloader"].CATEGORY == "WorkflowX/Utilities"
     assert module.WEB_DIRECTORY == "./web/js"
+
+
+@pytest.mark.parametrize(
+    "concept,custom,checkpoint,detector,expected_query",
+    [
+        ("Skin", "", "Auto", "internal:ultralytics/segm/skin_yolov8m-seg_400.pt", None),
+        ("Skin", "", "sam3.1.safetensors", None, "exposed human skin"),
+        ("Custom", "  eyeglasses  ", "Auto", None, "eyeglasses"),
+    ],
+)
+def test_retain_x_protects_detected_regions(monkeypatch, concept, custom, checkpoint, detector, expected_query):
+    package = _load_package()
+    retain = sys.modules[f"{package.__name__}.retain_x"]
+    node = package.NODE_CLASS_MAPPINGS["WorkflowX_RetainX"]()
+    monkeypatch.setattr(retain, "find_segmenter", lambda _: detector)
+    monkeypatch.setattr(retain, "sam3_models", lambda: ["sam3.1.safetensors"])
+
+    first = np.zeros((32, 48), dtype=np.float32)
+    second = first.copy()
+    first[8, 8] = 1
+    second[16, 24] = 1
+    calls = []
+
+    def yolo(_frame, model, confidence):
+        calls.append((model, confidence))
+        return [first, second]
+
+    def sam(_frame, query, model, confidence):
+        calls.append((model, confidence, query))
+        return [first, second]
+
+    monkeypatch.setattr(retain, "yolo_segments", yolo)
+    monkeypatch.setattr(retain, "sam3_segments", sam)
+    latent = {"samples": torch.zeros((1, 4, 4, 6))}
+    result, mask = node.protect(
+        torch.zeros((1, 32, 48, 3)), latent, concept, custom, checkpoint,
+        confidence=.65, margin=0, feather=3,
+    )
+    expected = (detector, .65) if detector else ("sam3.1.safetensors", .65, expected_query)
+    assert calls == [expected]
+    assert mask[0, 8, 8] == mask[0, 16, 24] == 1
+    assert 0 < mask[0, 8, 9] < 1
+    assert result["noise_mask"][0, 0, 1, 1] == result["noise_mask"][0, 0, 2, 3] == 0
+    assert result["noise_mask"][0, 0, 3, 5] == 1
+    assert "noise_mask" not in latent
+
+
+def test_retain_x_head_includes_hair(monkeypatch):
+    package = _load_package()
+    retain = sys.modules[f"{package.__name__}.retain_x"]
+    head = np.zeros((32, 32), dtype=np.float32)
+    hair = head.copy()
+    face = head.copy()
+    head[8:16, 8:16] = 1
+    hair[8:24, 16:24] = 1
+    face[16:24, 8:16] = 1
+    monkeypatch.setattr(retain, "find_segmenter", lambda concept: "hair_model" if concept == "Hair" else None)
+    monkeypatch.setattr(retain, "sam3_models", lambda: ["sam3.1.safetensors"])
+    monkeypatch.setattr(retain, "sam3_segments", lambda *_args: [head])
+    monkeypatch.setattr(retain, "yolo_segments", lambda *_args: [hair])
+
+    def paint_face(_frame, mask, _margin, _feather):
+        mask[16:24, 8:16] = 1
+        return True
+
+    monkeypatch.setattr(retain, "paint_faces", paint_face)
+    latent = {"samples": torch.zeros((1, 4, 4, 4))}
+    _, mask = retain.RetainX().protect(torch.zeros((1, 32, 32, 3)), latent, concept="Head", feather=0)
+    np.testing.assert_equal(mask[0].numpy(), np.maximum.reduce([head, hair, face]))
 
 
 def test_standalone_llm_to_jsonx_is_removed_while_unified_jsonx_remains():

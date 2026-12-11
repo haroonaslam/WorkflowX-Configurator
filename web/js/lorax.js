@@ -450,6 +450,18 @@ function renderFolderTree(tree, container, items, selectedFolder, expandedFolder
   renderTreeNode(container, tree, items, selectedFolder, expandedFolders, onSelect);
 }
 
+function isVideoPreview(url) {
+  try {
+    const parsed = new URL(url, window.location.href);
+    const filePath = parsed.pathname.endsWith("/api/lm/previews")
+      ? parsed.searchParams.get("path") || parsed.pathname
+      : parsed.pathname;
+    return VIDEO_EXT_RE.test(filePath);
+  } catch {
+    return VIDEO_EXT_RE.test(url);
+  }
+}
+
 function createPreviewElement(item, className = "") {
   const url = item.preview_url || item.metadata?.preview_url || "";
   if (!url) {
@@ -458,9 +470,10 @@ function createPreviewElement(item, className = "") {
     ph.textContent = "LoRA";
     return ph;
   }
-  if (VIDEO_EXT_RE.test(url)) {
+  if (isVideoPreview(url)) {
     const video = document.createElement("video");
     video.className = className || "workflowx-lorax-video";
+    video.preload = "metadata";
     video.src = url;
     video.muted = true;
     video.loop = true;

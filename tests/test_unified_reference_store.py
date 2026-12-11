@@ -148,6 +148,51 @@ def test_reference_store_migrates_v1_current_bundle_with_audit_block():
         assert migrated["files"]["audit.md"] == store.original_bundle()["files"]["audit.md"]
 
 
+def test_id_ex_bootstrap_preserves_existing_profile_edit(tmp_path, monkeypatch):
+    _, store, _ = _modules()
+    current = tmp_path / "current_use"
+    shutil.copytree(store.ORIGINAL_ROOT, current)
+    manifest_path = current / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["profiles"] = [p for p in manifest["profiles"] if p["key"] != "id_ex_prompt"]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    shutil.rmtree(current / "ID Ex Prompt")
+    custom = current / "SDXL" / "split" / "common.md"
+    custom.write_text("Private fixture for ID Ex migration", encoding="utf-8")
+    monkeypatch.setattr(store, "CURRENT_ROOT", current)
+    monkeypatch.setattr(store, "REFERENCE_ROOT", tmp_path)
+    upgraded = store.current_bundle()
+    assert sum(p["key"] == "id_ex_prompt" for p in upgraded["manifest"]["profiles"]) == 1
+    assert upgraded["files"]["SDXL/split/common.md"] == "Private fixture for ID Ex migration"
+    assert (current / "ID Ex Prompt" / "Supporting" / "json_editing.md").is_file()
+
+
+def test_id_ex_routes_separate_shot_authoring_from_anchored_edits():
+    profiles, _, builder = _modules()
+    profile = profiles.get_profile("id_ex_prompt")
+    assert profile.default_format == "json"
+    assert profile.default_generation_type == "text_to_image"
+    assert not profile.negative_supported
+    for path, suffix in [("text_to_image", "generation"), ("image_to_image", "editing")]:
+        for fmt in ("json", "natural"):
+            for count in (0, 2):
+                text, blocks = builder.assemble_system_prompt(
+                    profile.key, fmt, True, generation_type=path, reference_count=count
+                )
+                procedures = [b["path"] for b in blocks if b["kind"] == "generation_format_instruction"]
+                assert procedures == [f"ID Ex Prompt/Supporting/{fmt}_{suffix}.md"]
+                assert blocks[-1]["path"].endswith(f"{fmt}_output_without_negative.md")
+                if path == "text_to_image":
+                    assert "Final visual audit for image-based prompts" in text
+                    assert "Samsung S24 Ultra" in text
+                    assert "<Picture 1>" not in text
+                else:
+                    assert "Samsung S24 Ultra" not in text
+                    assert "Final visual audit for image-based prompts" not in text
+                    assert "<Picture N>" in text
+                    assert ("No image is available" in text) == (count == 0)
+
+
 def test_reference_bundle_rejects_traversal_and_materializes_blank_enabled_path_files():
     _profiles, store, _builder = _modules()
     bundle = store.current_bundle()
@@ -222,7 +267,7 @@ def test_standard_profiles_payload_contains_routing_metadata_not_instruction_tex
     profiles, _store, _builder = _modules()
     payload = profiles.profiles_payload()
     standard = [profile for profile in payload["profiles"] if profile["engine"] == "standard"]
-    assert len(standard) == 16
+    assert len(standard) == 17
     assert payload["reference_schema_version"] == 3
     for profile in standard:
         assert profile["notes"] == ""

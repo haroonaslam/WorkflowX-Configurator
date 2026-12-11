@@ -1,0 +1,1 @@
+Return one JSON response object with "positive" containing the complete selected prose prompt and "negative" set to the empty string. Preserve paragraph breaks within the prose. Return only the object without Markdown fences or commentary.
