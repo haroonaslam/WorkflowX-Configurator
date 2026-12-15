@@ -5,8 +5,9 @@ import logging
 import secrets
 import threading
 import time
-from .config import DEFAULTS, DETAILERS, RANGES, CHOICES, normalize, effective_sam, stage_settings, stage_type, REALISM
+from .config import SR, DEFAULTS, DETAILERS, RANGES, CHOICES, normalize, effective_sam, stage_settings, stage_type, REALISM
 from .regions import finish, region_detector
+from .advanced_config import DEBAND_MODEL, DEBAND_SOURCE, restoration_bypassed
 from . import assets
 from . import presets
 from .progress import stage_updates, message
@@ -107,7 +108,8 @@ class DetailerX:
             stage=stage_settings(s,name);enabled=stage["enabled"]
             if enabled:
                 kind=stage_type(s,name)
-                regional=kind in REALISM and stage["apply_to"] != "Whole image"
+                regional = (kind in REALISM and stage["apply_to"] != "Whole image"
+                            and not restoration_bypassed(kind, stage))
                 has_masks=name in details or regional
                 label=s["passes"][name]["label"] if name in s["passes"] else stage_label(name,stage)
                 stage_input=image
@@ -129,6 +131,8 @@ class DetailerX:
                         with stage_updates(lambda detail:status(unique_id,name,"processing",index+1,len(stages),detail)), torch.inference_mode():
                             if kind=="upscaler":
                                 result=p.upscale(image,stage)
+                            elif kind in SR:
+                                result=p.upscale(image,stage,kind)
                             elif name in details:
                                 detailed=p.detail(image,stage,resolved_sam,model,clip,vae,positive,negative,True,None,
                                                   s["global_prompts"],global_conditioning)
@@ -179,7 +183,8 @@ class DetailerX:
         base=snapshot(inputs["image"] if source=="original" else latest["final"])
         kind=stage_type(s,stage_name)
         stage=stage_settings(s,stage_name)
-        regional=kind in REALISM and stage["apply_to"] != "Whole image"
+        regional = (kind in REALISM and stage["apply_to"] != "Whole image"
+                    and not restoration_bypassed(kind, stage))
         stage["enabled"]=True
         global_seed=None
         if s["global_seed"]["enabled"]:
@@ -208,6 +213,7 @@ class DetailerX:
         try:
             with stage_updates(lambda detail:status(unique_id,stage_name,"processing",1,1,detail)),torch.inference_mode():
                 if kind=="upscaler":result=p.upscale(base,stage)
+                elif kind in SR:result=p.upscale(base,stage,kind)
                 elif stage_name in details:
                     shared=effective_sam(s,stage)
                     result,debug=p.detail(base,stage,shared,inputs["model"],inputs["clip"],inputs["vae"],inputs["positive"],inputs["negative"],True,reuse,
@@ -266,7 +272,16 @@ def asset_signatures(s):
         if not cfg["enabled"]:
             continue
         kind = stage_type(s, name)
+        if restoration_bypassed(kind, cfg):
+            continue
+        if kind in SR:
+            if cfg["upscale_strength"]:
+                from .sr_assets import model_signature as sr_signature
+                signatures[name] = sr_signature(kind, cfg)
+            continue
         dependencies = []
+        if kind == "deband_esrgan":
+            dependencies.append(("upscale_models", cfg["model"]))
         if kind == "lut":
             dependencies.append(("luts", cfg["lut"]))
         if kind == "neural_grain":
@@ -277,11 +292,16 @@ def asset_signatures(s):
             try:
                 signatures[name] = [assets.signature(assets.resolve(path, category)) for category, path in dependencies]
             except (FileNotFoundError, ValueError) as exc:
-                raise ValueError(f"DetailerX {name}: {exc}") from exc
+                hint = ""
+                if kind == "deband_esrgan" and cfg["model"] == DEBAND_MODEL:
+                    hint = f" Debandurh_FS Ultra-lite source: {DEBAND_SOURCE}"
+                raise ValueError(f"DetailerX {name}: {exc}{hint}") from exc
     details=all_detailers(s)
     for stage in (key for key in s["order"] if key in details or stage_type(s,key)=="upscaler"):
         cfg=stage_settings(s,stage)
-        if not cfg["enabled"] or (stage in details and cfg["denoise"]==0):
+        if not cfg["enabled"] or (stage in details and cfg["denoise"] == 0):
+            continue
+        if stage_type(s, stage) == "upscaler" and cfg.get("upscale_strength", 100) == 0:
             continue
         shared=effective_sam(s,cfg) if stage in details else None
         text_only=stage in details and shared.get('enabled') and shared.get('backend')=='sam3.1' and cfg.get('sam3_mode')=='concept_only'
@@ -346,6 +366,11 @@ def register_routes():
     from .entry import register
     register(server)
 
+    @server.routes.get("/workflowx_configurator/detailer_x/seedvr_models")
+    async def seedvr_models(request):
+        from .sr_assets import inventory
+        return web.json_response(inventory())
+
     @server.routes.get("/workflowx_configurator/detailer_x/config")
     async def config(request):
         import comfy.samplers
@@ -357,7 +382,8 @@ def register_routes():
             profiles=list(BUILTINS.values())
             error=str(exc)
         from .catalog import build_catalog
-        return web.json_response(dict(defaults=DEFAULTS,ranges=RANGES,choices=CHOICES,entry_controls=True,
+        from .sr_assets import inventory
+        return web.json_response(dict(seedvr_models=inventory(),defaults=DEFAULTS,ranges=RANGES,choices=CHOICES,entry_controls=True,
             presets=profiles,builtins=list(BUILTINS.values()),preset_fields=presets.FIELDS,preset_error=error,
             samplers=comfy.samplers.KSampler.SAMPLERS,schedulers=[*comfy.samplers.KSampler.SCHEDULERS,"flux2","krea2"],
             assets={k:assets.inventory(k) for k in assets.KINDS},detector_catalog=build_catalog(),

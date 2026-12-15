@@ -67,6 +67,221 @@ def test_highlights_shadows_old_workflow_and_independent_signed_controls(monkeyp
     assert (migrated["shadows"], migrated["highlights"]) == (65, -37)
 
 
+@pytest.mark.parametrize("mode,dimensions,model_scale", [
+    ("rescale", (7, 11), 1), ("rescale", (10, 16), 2), ("resize", (16, 16), 1),
+])
+def test_upscaler_strength_keeps_dimensions_and_alpha(monkeypatch, mode, dimensions, model_scale):
+    source = torch.full((1, 7, 11, 4), 0.2)
+    source[..., 3] = torch.linspace(0, 1, 11)
+    calls = []
+
+    def model(image, identifier):
+        calls.append(identifier)
+        return torch.full((1, 7 * model_scale, 11 * model_scale, 3), 0.8)
+
+    monkeypatch.setattr(processing, "run_upscale_model", model)
+    settings = dict(config.DEFAULTS["upscaler"], mode=mode,
+                    rescale_factor=1.5 if model_scale == 2 else 1.0,
+                    resize_width=16)
+    settings.pop("upscale_strength")
+    baseline = processing.upscale(source, dict(settings, upscale_strength=0))
+    assert calls == []
+    enhanced = processing.upscale(source, settings)
+    blended = processing.upscale(source, dict(settings, upscale_strength=25))
+    assert baseline.shape == enhanced.shape == blended.shape == (1, *dimensions, 4)
+    assert torch.equal(blended[..., 3], baseline[..., 3]) and torch.equal(enhanced[..., 3], baseline[..., 3])
+    assert torch.allclose(blended[..., :3], baseline[..., :3].lerp(enhanced[..., :3], 0.25))
+    if dimensions == (7, 11):
+        assert baseline is source
+    assert len(calls) == 2
+
+
+def test_upscaler_zero_skips_model_validation_and_legacy_strength_defaults():
+    state = copy.deepcopy(config.DEFAULTS)
+    for kind in state["order"]:
+        state[kind]["enabled"] = False
+    state["upscaler"].pop("upscale_strength")
+    copy_id = add_pass(state, "upscaler")
+    normalized = config.normalize(state)
+    assert normalized["upscaler"]["upscale_strength"] == 100
+    assert dx.stage_settings(normalized, copy_id)["upscale_strength"] == 100
+    normalized["upscaler"].update(enabled=True, model="internal:upscale_models/missing-test.pth", upscale_strength=0)
+    assert dx.asset_signatures(normalized) == {}
+    normalized["upscaler"]["upscale_strength"] = 1
+    with pytest.raises(ValueError, match="missing-test"):
+        dx.asset_signatures(normalized)
+
+
+def test_new_restoration_passes_migrate_before_sharpen():
+    from detailer_x.advanced_config import RESTORATION_PASSES
+
+    old = copy.deepcopy(config.DEFAULTS)
+    for kind in RESTORATION_PASSES:
+        old.pop(kind)
+        old["visible"].pop(kind)
+        old["order"].remove(kind)
+    old["order"].remove("sharpen")
+    old["order"].insert(2, "sharpen")
+    saved = config.normalize(old)
+    assert saved["order"][2:2 + len(RESTORATION_PASSES)] == list(RESTORATION_PASSES)
+    assert [kind for kind in saved["order"] if kind not in RESTORATION_PASSES] == old["order"]
+    assert all(not saved[kind]["enabled"] and not saved["visible"][kind] for kind in RESTORATION_PASSES)
+    assert config.normalize(saved) == saved
+    assert saved["deband_esrgan"]["restoration_strength"] == 20
+    assert tuple(saved["fs_lf_smoother"][key] for key in (
+        "restoration_strength", "separation_scale", "smoothing_radius", "tonal_threshold",
+    )) == (55, 4, 40, 12)
+
+
+@pytest.mark.parametrize("scale", [1, 2, 4])
+def test_deband_esrgan_keeps_size_blend_and_alpha(monkeypatch, scale):
+    from detailer_x.advanced_processing import deband_esrgan
+
+    source = torch.full((2, 9, 13, 4), 0.2)
+    source[..., 3] = torch.rand(2, 9, 13)
+    selections = []
+
+    def restore(image, identifier):
+        selections.append(identifier)
+        return torch.full((2, 9 * scale, 13 * scale, 3), 0.6)
+
+    monkeypatch.setattr(processing, "run_upscale_model", restore)
+    settings = dict(config.DEFAULTS["deband_esrgan"], model="comfy:upscale_models/alternate.pth")
+    output = deband_esrgan(source, settings)
+    assert output.shape == source.shape
+    assert torch.allclose(output[..., :3], torch.full_like(source[..., :3], 0.28))
+    assert torch.equal(output[..., 3], source[..., 3])
+    assert regions.finish(source, "deband_esrgan", dict(settings, restoration_strength=0, apply_to="Skin")) is source
+    assert selections == [settings["model"]]
+
+
+def test_deband_cache_tracks_checkpoint_and_reports_missing_file(tmp_path, monkeypatch):
+    state = copy.deepcopy(config.DEFAULTS)
+    for name in state["order"]:
+        state[name]["enabled"] = False
+    settings = state["deband_esrgan"]
+    settings["enabled"] = True
+    model_path = tmp_path / settings["model"].rsplit("/", 1)[-1]
+    monkeypatch.setattr(dx.assets, "ASSETS", tmp_path)
+    model_path = tmp_path / "upscale_models" / model_path.name
+    model_path.parent.mkdir()
+    with pytest.raises(ValueError, match="openmodeldb.info/models/1x-Debandurh"):
+        dx.asset_signatures(state)
+    settings["restoration_strength"] = 0
+    assert dx.asset_signatures(state) == {}
+    settings["restoration_strength"] = 50
+    model_path.write_bytes(b"first checkpoint fixture")
+    before = dx.asset_signatures(state)["deband_esrgan"]
+    model_path.write_bytes(b"replacement checkpoint fixture")
+    assert dx.asset_signatures(state)["deband_esrgan"] != before
+
+
+def test_fs_lf_smoother_preserves_fine_texture_chroma_and_hard_shadow(monkeypatch):
+    from detailer_x.advanced_processing import process
+
+    monkeypatch.setattr(processing, "cancelled", lambda: None)
+    height, width = 120, 320
+    clean = torch.linspace(0.32, 0.52, width)
+    stepped = torch.round(clean * 48) / 48
+    texture = (torch.arange(height) % 2 * 2 - 1).float().unsqueeze(1) * 0.006
+    shadow = (torch.arange(width) >= 210).float() * -0.25
+    luma = stepped + texture + shadow
+    rgb = luma[..., None] + torch.tensor([0.06, 0.0, -0.05])
+    source = torch.cat((rgb, torch.linspace(0, 1, width).expand(height, width)[..., None]), dim=-1)[None]
+    settings = dict(config.DEFAULTS["fs_lf_smoother"], restoration_strength=100)
+    result = process(source, "fs_lf_smoother", settings)
+    assert torch.equal(result[..., 3], source[..., 3])
+    assert torch.allclose(result[..., 0] - result[..., 2], source[..., 0] - source[..., 2], atol=1e-7)
+    interior = slice(40, 170)
+    ref = clean[interior]
+    before = source[0, 20:100, interior, 1].mean(0)
+    after = result[0, 20:100, interior, 1].mean(0)
+    assert (after - ref).abs().mean() < (before - ref).abs().mean()
+    assert torch.allclose(result[0, 56, interior, :3] - result[0, 57, interior, :3],
+                          source[0, 56, interior, :3] - source[0, 57, interior, :3], atol=1e-6)
+    assert (result[0, :, 209, 1] - result[0, :, 210, 1]).mean() > 0.24
+
+
+@pytest.mark.parametrize("axis", ["vertical", "horizontal", "diagonal"])
+def test_edge_centered_blend_balances_shadow_and_highlight_with_texture(axis):
+    import numpy as np
+    from detailer_x.advanced_processing import fs_edge_blend
+
+    y, x = np.indices((128, 192), dtype=np.float32)
+    distance = {"vertical": x - 95.5, "horizontal": y - 63.5,
+                "diagonal": (x + y - 158.5) / np.sqrt(2)}[axis]
+    base = 0.43 + 0.12 * np.tanh(distance / 3)
+    texture = 0.008 * np.cos(x * np.pi + y * np.pi)
+    rgb = (base + texture)[..., None] + np.array([0.045, 0, -0.035], dtype=np.float32)
+    settings = config.DEFAULTS["fs_edge_blend"]
+    out = fs_edge_blend(rgb, settings)
+    correction = (out - rgb)[..., 1]
+    assert abs(correction.sum(dtype=np.float64)) < 1e-4
+    assert np.allclose(out[..., 0] - out[..., 2], rgb[..., 0] - rgb[..., 2], atol=1e-7)
+    core = (x > 30) & (x < 160) & (y > 30) & (y < 100)
+    assert correction[(distance < -1) & (distance > -9) & core].mean() > 0.006
+    assert correction[(distance > 1) & (distance < 9) & core].mean() < -0.006
+    assert np.array_equal(out[abs(distance) > 32], rgb[abs(distance) > 32])
+    if axis == "vertical":
+        assert np.allclose(out[51] - out[52], rgb[51] - rgb[52], atol=1e-6)
+
+    half = (distance < -2).astype(np.float32)
+    assert np.array_equal(fs_edge_blend(rgb, settings, half), rgb)
+    feathered = np.where(distance < 0, 1, 0.25).astype(np.float32)
+    paired = fs_edge_blend(rgb, settings, feathered)
+    assert np.mean(abs(paired - rgb)) > 0
+    assert abs((paired - rgb)[..., 1].sum(dtype=np.float64)) < 1e-4
+
+
+def test_edge_centered_blend_skips_linear_ramps_and_protected_contrast():
+    import numpy as np
+    from detailer_x.advanced_processing import fs_edge_blend
+
+    x = np.arange(180, dtype=np.float32)
+    ramp = np.broadcast_to((0.2 + x * 0.002)[None, :, None], (96, 180, 3)).copy()
+    settings = config.DEFAULTS["fs_edge_blend"]
+    assert np.array_equal(fs_edge_blend(ramp, settings), ramp)
+    strong = np.broadcast_to(np.where(x < 90, 0.15, 0.85)[None, :, None],
+                             (96, 180, 3)).astype(np.float32)
+    assert np.array_equal(fs_edge_blend(strong, settings), strong)
+
+
+@pytest.mark.parametrize("kind", ["deband_esrgan", "fs_lf_smoother", "fs_edge_blend"])
+def test_restoration_preserves_pixels_outside_region(monkeypatch, kind):
+    import ultralytics
+    from types import SimpleNamespace
+
+    source = torch.empty(1, 32, 48, 4)
+    source[..., :3] = torch.linspace(0.2, 0.45, 48).view(1, 1, 48, 1)
+    source[..., 3] = 0.384
+    if kind == "fs_edge_blend":
+        source[..., 24:, :3] += 0.18
+    mask = torch.zeros(1, 32, 48)
+    mask[:, 8:24, 8:36] = 1
+
+    class Detector:
+        names = {0: "skin"}
+
+        def __init__(self, path):
+            pass
+
+        def __call__(self, image, **kwargs):
+            return [SimpleNamespace(masks=SimpleNamespace(data=mask))]
+
+    monkeypatch.setattr(ultralytics, "YOLO", Detector)
+    monkeypatch.setattr(processing, "cancelled", lambda: None)
+    monkeypatch.setattr(processing, "run_upscale_model", lambda image, identifier: image[..., :3] + 0.1)
+    settings = dict(config.DEFAULTS[kind], apply_to="Skin")
+    if kind == "fs_edge_blend":
+        settings.update(edge_blend_radius=8, separation_scale=2)
+    diagnostics = {}
+    result = regions.finish(source, kind, settings, diagnostics)
+    assert torch.equal(result[mask == 0], source[mask == 0])
+    assert torch.equal(result[..., 3], source[..., 3])
+    assert torch.any(result[mask == 1] != source[mask == 1])
+    assert torch.equal(diagnostics["blend"], mask.byte() * 255)
+
+
 def test_cached_and_selective_pass(monkeypatch):
     state = copy.deepcopy(config.DEFAULTS)
     for name in state["order"]:
@@ -141,7 +356,8 @@ def test_region_offset_before_feather(region, grow):
 
     frame = torch.zeros(30, 30, 3)
     diagnostics = dict(detector=[], refined=[], region_counts=[])
-    result = regions.frame_mask(detect, frame, 0, region, 3, diagnostics, confidence=0.45, iou=0.55, grow=grow)
+    result = regions.frame_mask(detect, frame, 0, region, 3, diagnostics, confidence=0.45, iou=0.55, grow=grow, detector_size=512)
+    assert calls[0]["imgsz"] == 512
     assert (calls[0]["conf"], calls[0]["iou"]) == (0.45, 0.55)
     assert torch.equal(diagnostics["detector"][0], mask[0].byte() * 255)
     expected = torch.zeros(30, 30, dtype=torch.uint8)
@@ -217,7 +433,8 @@ def test_second_pass_dispatches_against_first_output(kind,monkeypatch):
     key = add_pass(state,kind,enabled=True)
     visits = []
 
-    def effect(image,settings):
+    def effect(image,settings,engine=None):
+        assert engine == (kind if kind in config.SR else None)
         visits.append((image.clone(), settings))
         return image + 0.1
 

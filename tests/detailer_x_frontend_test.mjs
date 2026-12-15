@@ -2,11 +2,85 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import * as stateModule from "../web/js/detailer_x_state.mjs";
+
+test("all four DetailerX rerun paths identify the workflow that owns preview events",async()=>{
+  const source=await readFile(new URL("../web/js/detailer_x.js",import.meta.url),"utf8");
+  const body=source.slice(source.indexOf("function rerunExtraData("),source.indexOf("async function connectedRerun("));
+  const extra=new Function(body+";return rerunExtraData;")();
+  const workflow={id:"fixture-detailer-preview",nodes:[]};
+  assert.deepEqual(extra(workflow),{extra_pnginfo:{workflow},workflow_metadata:{workflow_id:workflow.id}});
+  assert.deepEqual(extra({}),{extra_pnginfo:{workflow:{}}});
+  for(const route of ["connected_rerun","connected_selective_rerun","rerun","selective_rerun"]){
+    const request=source.split("\n").find(line=>line.includes("/detailer_x/"+route+'"'));
+    assert.ok(request?.includes("extra_data:rerunExtraData(graph.workflow)")&&request.includes("await submitRerun("),route);
+  }
+});
+
+test("rerun ownership follows the submitting tab across switches and skips rejected jobs",async()=>{
+  const source=await readFile(new URL("../web/js/detailer_x.js",import.meta.url),"utf8");
+  const body=source.slice(source.indexOf("async function submitRerun("),source.indexOf("async function connectedRerun("));
+  const owners=[],first={path:"first"},second={path:"second"};
+  const execution={registerJobOwner:(...args)=>owners.push(args)};
+  const manager={workflow:{activeWorkflow:first},_p:{_s:new Map([["execution",execution]])}};
+  let calls=0;
+  const api={async fetchApi(){
+    calls++;
+    manager.workflow.activeWorkflow=second;
+    return {ok:calls!==2,json:async()=>({prompt_id:"fixture-"+calls})};
+  }};
+  const submit=new Function("app","api",body+";return submitRerun;")({extensionManager:manager},api);
+  await submit();
+  await submit();
+  delete manager._p;
+  assert.equal((await submit()).data.prompt_id,"fixture-3");
+  assert.deepEqual(owners,[["fixture-1",first]]);
+  assert.equal(calls,3);
+});
 import {restore,serialize,rows,minimumSize,bodyHeight,MIN_WIDTH,reconcileOutputSlots} from "../web/js/detailer_x_state.mjs";
 const defaults={version:1,cache_epoch:0,ui:{realism_collapsed:false},face:{denoise:.15,enabled:true},sam:{model:"internal:sams/model.pth",device:"Prefer GPU"}};
 
+test("older Upscaler passes inherit full strength and save edits independently", () => {
+  const kind = "upscaler";
+  const pass = "pass:old-upscaler";
+  const settings = {enabled:false, model:"internal:upscale_models/one.pth"};
+  const state = restore({
+    version:8, upscaler:{...settings},
+    order:[...stateModule.ORDER, pass],
+    passes:{[pass]:{type:kind, origin:kind, label:"Upscaler 2", settings}},
+  }, {...defaults, upscaler:{...settings, upscale_strength:100}});
+  assert.equal(state.upscaler.upscale_strength, 100);
+  assert.equal(state.passes[pass].settings.upscale_strength, 100);
+  state.passes[pass].settings.upscale_strength = 45;
+  const reopened = restore(serialize(state), {...defaults, upscaler:{...settings, upscale_strength:100}});
+  assert.equal(reopened.upscaler.upscale_strength, 100);
+  assert.equal(reopened.passes[pass].settings.upscale_strength, 45);
+});
+
+test("restoration passes migrate disabled and keep independent settings", () => {
+  const finishers = ["deband_esrgan", "fs_lf_smoother", "fs_edge_blend"];
+  const engineDefaults = {
+    ...defaults,
+    deband_esrgan:{enabled:false,model:"internal:upscale_models/1x-Debandurh-FS-Ultra-lite.pth",restoration_strength:20},
+    fs_lf_smoother:{enabled:false,restoration_strength:55},
+    fs_edge_blend:{enabled:false,restoration_strength:50},
+  };
+  const order = stateModule.ORDER.filter(kind => !finishers.includes(kind));
+  const state = restore({version:8, order}, engineDefaults);
+  assert.deepEqual(state.order.slice(state.order.indexOf("sharpen")-finishers.length, state.order.indexOf("sharpen")), finishers);
+  assert.deepEqual(state.order.filter(kind => !finishers.includes(kind)), order);
+  for (const kind of finishers) {
+    assert.equal(state[kind].enabled, false);
+    assert.equal(state.visible[kind], false);
+  }
+  const copy = stateModule.duplicatePass(state, "deband_esrgan");
+  state.passes[copy].settings.model = "comfy:upscale_models/other.pth";
+  const reopened = restore(serialize(state), engineDefaults);
+  assert.equal(reopened.deband_esrgan.model, engineDefaults.deband_esrgan.model);
+  assert.equal(reopened.passes[copy].settings.model, "comfy:upscale_models/other.pth");
+});
+
 test("legacy feather migrates and region settings survive save, reopen, and duplication", () => {
-  const mask = {confidence:0.25, iou:0.7, grow:0, feather:0};
+  const mask = {detector_size:640, confidence:0.25, iou:0.7, grow:0, feather:0};
   const region_masks = Object.fromEntries(["Skin","Subject","Background"].map(region => [region, {...mask}]));
   const engineDefaults = {...defaults, rgb:{enabled:true, apply_to:"Whole image", region_masks}};
   const id = "pass:legacy";
@@ -20,8 +94,9 @@ test("legacy feather migrates and region settings survive save, reopen, and dupl
   assert.deepEqual(Object.values(state.passes[id].settings.region_masks), Array(3).fill({...mask, feather:4}));
   const copy = stateModule.duplicatePass(state,"rgb");
   state.passes[copy].settings.region_masks.Background.grow = -9;
+  state.passes[copy].settings.region_masks.Background.detector_size = 416;
   const reopened = restore(serialize(state), engineDefaults);
-  assert.deepEqual(reopened.passes[copy].settings.region_masks.Background, {...mask, feather:8, grow:-9});
+  assert.deepEqual(reopened.passes[copy].settings.region_masks.Background, {...mask, feather:8, grow:-9, detector_size:416});
   assert.deepEqual(reopened.passes[copy].settings.region_masks.Subject, {...mask, feather:8});
   assert.deepEqual(reopened.rgb.region_masks.Background, {...mask, feather:8});
   assert.deepEqual(engineDefaults.rgb.region_masks.Background, mask);
@@ -117,13 +192,13 @@ test("configuration roundtrip and copies are isolated",()=>{
 });
 test("missing fields migrate and unsupported version rejects",()=>{
   assert.equal(restore('{"face":{"denoise":0.5}}',defaults).face.enabled,true);
-  assert.throws(()=>restore('{"version":9}',defaults));
+  assert.throws(()=>restore('{"version":10}',defaults));
 });
 test("v8 backfills the global prompt enable control and local negative prompting",()=>{
   const full={...structuredClone(defaults),version:8,global_prompts:{enabled:true,positive:"",negative:""},anything:{enabled:false,negative_prompt:"",negative_prompt_mode:"incoming"},extra_detailers:{}};
   const legacy={version:5,extra_detailers:{"detailer:anus":{enabled:true,label:"Anus detailer",catalog_id:"anus"}},order:[...stateModule.ORDER,"detailer:anus"],visible:{"detailer:anus":true}};
   const state=restore(legacy,full);
-  assert.equal(state.version,8);assert.deepEqual(state.global_prompts,{enabled:true,positive:"",negative:""});assert.equal(state.extra_detailers["detailer:anus"].negative_prompt,"");assert.equal(state.extra_detailers["detailer:anus"].negative_prompt_mode,"incoming");
+  assert.equal(state.version,9);assert.deepEqual(state.global_prompts,{enabled:true,positive:"",negative:""});assert.equal(state.extra_detailers["detailer:anus"].negative_prompt,"");assert.equal(state.extra_detailers["detailer:anus"].negative_prompt_mode,"incoming");
   const saved=restore({...legacy,version:7,global_prompts:{positive:"shared",negative:"avoid"}},full);
   assert.deepEqual(saved.global_prompts,{enabled:true,positive:"shared",negative:"avoid"});
   const disabled=restore({...legacy,version:8,global_prompts:{enabled:false,positive:"shared",negative:"avoid"}},full);
@@ -143,7 +218,7 @@ test("visibility transitions preserve settings and hidden order positions",()=>{
   const s=restore('{}',full),original=[...s.order];
   stateModule.applyVisibility(s,{...s.visible});assert.equal(s.face.enabled,true);
   stateModule.applyVisibility(s,{...s.visible,face:false});assert.equal(s.face.enabled,false);
-  stateModule.moveVisible(s,'upscaler','breast');assert.equal(s.order[1],'face');
+  stateModule.moveVisible(s,'upscaler','breast');assert.equal(s.order[original.indexOf('face')],'face');
   stateModule.applyVisibility(s,{...s.visible,face:true,gamma:true});
   assert.equal(s.face.enabled,false);assert.equal(s.gamma.enabled,false);assert.equal(s.face.marker,'face');
   assert.deepEqual(restore(serialize(s),full),s);
@@ -475,4 +550,39 @@ test("duplicate every stage, duplicate edits, and restore independent passes",()
   assert.equal(stateModule.stage(loaded,rgb).apply_to,"Skin");
   assert.equal(stateModule.stage(loaded,third).apply_to,"Background");
   assert.deepEqual(stateModule.defaultPassOrder(loaded),state.order);
+});
+
+test("ImageSR and SeedVR2 are opt-in and round-trip as independent passes",()=>{
+  const kinds=["kandinsky","seedvr2"];
+  const full={...defaults,...Object.fromEntries(stateModule.ORDER.map(n=>[n,{enabled:true}]))};
+  full.kandinsky={enabled:false,creativity:6};
+  full.seedvr2={enabled:false,seedvr_model:"seedvr2_ema_7b_sharp_fp16.safetensors"};
+  const order=stateModule.ORDER.filter(n=>!kinds.includes(n)).reverse();
+  for(const input of [{},{version:8,order}]){
+    const s=restore(input,full);
+    if(input.order)assert.deepEqual(s.order.filter(n=>!kinds.includes(n)),order);
+    for(const kind of kinds){
+      assert.equal(s.visible[kind],false);
+      assert.ok(!rows(s).includes(kind));
+      stateModule.applyVisibility(s,{...s.visible,[kind]:true});
+      assert.equal(s[kind].enabled,false);
+      const id=stateModule.duplicatePass(s,kind);
+      const key=kind==="seedvr2"?"seedvr_model":"creativity";
+      s.passes[id].settings[key]=kind==="seedvr2"?"custom.gguf":3;
+      const saved=restore(serialize(s),full);
+      assert.notEqual(saved[kind][key],saved.passes[id].settings[key]);
+      assert.ok(rows(saved).includes(kind));
+    }
+  }
+});
+
+test("restoration tooltips explain effects and model downloads",()=>{
+  const tip=stateModule.helpText;
+  assert.match(tip("kandinsky","creativity"),/invent/);
+  assert.match(tip("kandinsky","resize_width"),/1.5×.*2×/);
+  assert.match(tip("seedvr2","seedvr_model"),/download/);
+  assert.match(tip("seedvr2","seed_mode"),/global seed/);
+  assert.match(tip("seedvr2","upscale_strength"),/0%.*no model download/);
+  for(const method of ["lab","wavelet","wavelet_adaptive","adain","hsv","none"])
+    assert.notEqual(tip("seedvr2","color_correction",method),tip("seedvr2","color_correction"));
 });

@@ -49,3 +49,7 @@ detailer_x/assets/
 detailer_x/local/
 detailer_x/vendor/dlss/native/bin/
 detailer_x/vendor/dlss/native/runtime/
+
+# SeedVR2 inference source and fixed text embeddings
+!detailer_x/vendor/seedvr2/src/models/
+!detailer_x/vendor/seedvr2/*_emb.pt

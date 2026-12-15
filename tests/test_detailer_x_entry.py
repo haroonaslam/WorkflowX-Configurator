@@ -518,15 +518,17 @@ def test_real_comfy_executor_replays_downstream_without_generator(monkeypatch):
         assert valid[0],valid
         server=SimpleNamespace(client_id=None,last_node_id=None,send_sync=lambda *args:None)
         executor=execution.PromptExecutor(server,cache_args={'ram':0,'ram_inactive':0,'lru':0})
-        await executor.execute_async(payload['prompt'],payload['prompt_id'],{},valid[2])
-        assert executor.success,executor.status_messages
+        result = await executor.execute_async(payload['prompt'],payload['prompt_id'],{},valid[2])
+        run = result if hasattr(result, "history_result") else executor
+        assert run.success,run.status_messages
         assert counts=={'generate':1,'save':1}
         retained=next(iter(entry.SESSIONS.values()))
         replay=entry.replay_graph(retained,p,'dx',s,'replay-job')
         retained.update(prompt_id='replay-job',state='queued')
         valid=await execution.validate_prompt('replay-job',replay,None)
         assert valid[0],valid
-        await executor.execute_async(replay,'replay-job',{},valid[2])
-        assert executor.success,executor.status_messages
+        result = await executor.execute_async(replay,'replay-job',{},valid[2])
+        run = result if hasattr(result, "history_result") else executor
+        assert run.success,run.status_messages
         assert counts=={'generate':1,'save':2}
     asyncio.run(exercise())

@@ -1,5 +1,12 @@
 # DetailerX source and local assets
 
+## Bundled restoration engines
+
+- [Kandinsky ImageSR](https://github.com/kandinskylab/kandinsky-image-sr/tree/908daa1a26cf942b1ecb06a0b02cab5776e39bb6), MIT, see vendor/kandinsky/LICENSE. BF16 inference subset adapted for private imports, direct component loading and cancellation.
+- [SeedVR2 Video Upscaler](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler/tree/4490bd1f482e026674543386bb2a4d176da245b9), Apache-2.0, see vendor/seedvr2/LICENSE. Runtime, YAML configurations and fixed text embeddings adapted for still-image execution, private model discovery, logging and cancellation. The standalone node registrations and downloader are excluded. Model weights download separately.
+
+## Other processors
+
 The processing compatibility layer follows algorithms from these installed projects:
 
 - Segment Anything 2 / SAM 2.1, Meta Platforms: official inference implementation and configurations vendored for package-local loading. Apache-2.0; `licenses/SAM2-Apache-2.0.txt`.

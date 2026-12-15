@@ -30,13 +30,13 @@ def cancelled():
     import comfy.model_management as mm
     mm.throw_exception_if_processing_interrupted()
 
-def upscale(image, settings):
+def run_upscale_model(image, identifier):
     import comfy.utils
     import comfy.model_patcher
     import comfy.model_management as mm
     from spandrel import ModelLoader
     from comfy_extras.nodes_upscale_model import ImageUpscaleWithModel
-    path = resolve(settings["model"], "upscale_models")
+    path = resolve(identifier, "upscale_models")
     report("Loading upscale model")
     state = comfy.utils.load_torch_file(str(path), safe_load=True)
     if "module.layers.0.residual_group.blocks.0.norm1.weight" in state:
@@ -51,18 +51,44 @@ def upscale(image, settings):
         if hasattr(model,"patcher"):
             mm.unload_model_and_clones(model.patcher)
         model.to("cpu")
+    return result
+
+
+def upscale(image, settings, engine=None):
     h, w = image.shape[1:3]
-    if result.shape[2] == w and settings["rescale_factor"] == 1:
-        return with_alpha(image, result)
-    if settings["mode"] == "rescale":
-        width, height = max(1, int(w * settings["rescale_factor"])), max(1, int(h * settings["rescale_factor"]))
+    factor = settings["rescale_factor"]
+    rescale = settings["mode"] == "rescale"
+    if rescale:
+        width, height = max(1, int(w * factor)), max(1, int(h * factor))
     else:
         m = settings["rounding_modulus"]
         width = math.ceil(settings["resize_width"] / m) * m
-        height = math.ceil(int(settings["resize_width"] * h / w) / m) * m
-    if settings["supersample"]:
-        result = resize(result, width * 8, height * 8, settings["resampling_method"])
-    return with_alpha(image, resize(result, width, height, settings["resampling_method"]))
+        height = max(m, math.ceil(int(settings["resize_width"] * h / w) / m) * m)
+
+    method = settings["resampling_method"]
+    strength = settings.get("upscale_strength", 100) / 100
+    if strength == 0 and (height, width) == (h, w):
+        return image
+
+    if strength > 0:
+        if engine:
+            from . import sr
+            run = {"kandinsky": sr.kandinsky, "seedvr2": sr.seedvr2}[engine]
+            result = run(image[..., :3].contiguous(), settings, width, height)
+        else:
+            result = run_upscale_model(image, settings["model"])
+        resize_requested = not (rescale and factor == 1)
+        if result.shape[1:3] != (height, width) or (resize_requested and (not engine or settings["supersample"])):
+            if settings["supersample"]:
+                result = resize(result, width * 8, height * 8, method)
+            result = resize(result, width, height, method)
+        if strength == 1:
+            return with_alpha(image, result)
+
+    source_rgb = image[..., :3]
+    baseline = source_rgb if (height, width) == (h, w) else resize(source_rgb, width, height, method)
+    mixed = baseline if strength == 0 else baseline.to(result).lerp(result, strength)
+    return with_alpha(image, mixed)
 
 def grain(image, s, seed):
     import cv2

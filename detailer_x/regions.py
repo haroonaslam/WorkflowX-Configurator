@@ -9,14 +9,15 @@ def region_detector(region):
 
 
 def frame_mask(model, frame, class_id, region, feather, diagnostics=None, *,
-               confidence=MASK_DEFAULTS["confidence"], iou=MASK_DEFAULTS["iou"], grow=0):
+               confidence=MASK_DEFAULTS["confidence"], iou=MASK_DEFAULTS["iou"], grow=0,
+               detector_size=MASK_DEFAULTS["detector_size"]):
     import numpy as np
     import torch
     from PIL import Image, ImageFilter
     from .processing import pil
 
     prediction = model(pil(frame[..., :3]), classes=[class_id], device="cpu",
-                       retina_masks=True, verbose=False, conf=confidence, iou=iou)[0]
+                       imgsz=detector_size, retina_masks=True, verbose=False, conf=confidence, iou=iou)[0]
     if prediction.masks is None or not len(prediction.masks.data):
         return None
     mask = prediction.masks.data.amax(dim=0).detach().cpu().float()
@@ -48,9 +49,11 @@ def frame_mask(model, frame, class_id, region, feather, diagnostics=None, *,
 
 def finish(image, kind, settings, diagnostics=None):
     from . import processing
-    from .advanced_config import ADVANCED
+    from .advanced_config import ADVANCED, restoration_bypassed
     from .progress import report
 
+    if restoration_bypassed(kind, settings):
+        return image
     if kind in ADVANCED:
         from .advanced_processing import process
     else:
@@ -92,6 +95,13 @@ def finish(image, kind, settings, diagnostics=None):
             report(f"Frame {index + 1}: skipped {region} correction (no detection)")
             if output is not None:
                 output[index] = frame
+            continue
+        if kind == "fs_edge_blend":
+            if output is None:
+                output = image.clone()
+            # Each pair shares a mask weight so an edge cannot darken one side
+            # simply because the selected region excludes the other side.
+            output[index:index + 1] = process(image[index:index + 1], kind, settings, region_mask=mask[None])
             continue
         if output is None:
             # Process the original batch once to preserve seeded per-frame effects.

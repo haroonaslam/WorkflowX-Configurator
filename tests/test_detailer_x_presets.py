@@ -207,7 +207,7 @@ def test_global_prompts_are_not_model_preset_fields():
 
 
 def test_v8_prompt_defaults_and_v5_migration():
-    assert config.DEFAULTS["version"]==8
+    assert config.DEFAULTS["version"]==9
     assert config.DEFAULTS["global_prompts"]=={"enabled":True,"positive":"","negative":""}
     assert config.DEFAULTS["face"]["negative_prompt"]==""
     assert config.DEFAULTS["face"]["negative_prompt_mode"]=="incoming"
@@ -314,7 +314,7 @@ def test_routes_validate_origin_and_library_requests(monkeypatch,tmp_path):
         request.headers={"Origin":"https://other.example"}
         with pytest.raises(web.HTTPForbidden):await post(request)
         metadata=json.loads((await get(None)).body)
-        assert metadata["defaults"]["version"]==8
+        assert metadata["defaults"]["version"]==9
         assert {"flux2","krea2"} <= set(metadata["schedulers"])
         assert len(metadata["presets"])==12
     asyncio.run(exercise())

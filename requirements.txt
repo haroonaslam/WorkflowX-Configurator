@@ -2,4 +2,5 @@ pyworld>=0.3.5
 numpy>=1.25.0
 scipy
 colour-science>=0.4
+# Includes the standalone DetailerX image restoration engines.
 -r detailer_x/requirements.txt

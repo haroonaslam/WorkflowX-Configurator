@@ -1,4 +1,9 @@
 export const HELP = {
+  creativity:"Kandinsky detail reconstruction from 0 to 8. Higher values can create texture and change features. Native scale is automatic.",
+  seedvr_model:"Choose a local or downloadable SeedVR2 model. Missing weights and the shared VAE download on first active use.",
+  input_noise_scale:"Noise added before SeedVR2 encoding. Start at zero to preserve input detail.",
+  latent_noise_scale:"Noise added to SeedVR2 latents. Increasing this can change fine details.",
+  color_correction:"Match the output colors to the source. LAB is the default. None keeps the model colors.",
   pause_minutes:"Minutes from node entry until processing automatically resumes. Updating this value recalculates the deadline from the original entry time.",
   wait_indefinitely:"Wait for Resume, Skip, or Cancel instead of automatically resuming. The current queue job remains open; ComfyUI interrupt is still available.",
   preset:"Apply a model-family/variant sampling preset to all five detailers. This does not load or replace MODEL, CLIP or VAE. Modified indicates node-local overrides.",
@@ -25,6 +30,12 @@ export const HELP = {
   positive:"Global positive prompt added to every enabled detailer after incoming conditioning and before its local positive prompt. In Replace mode it remains while incoming conditioning is removed. Blank text is skipped.",
   negative:"Global negative prompt added to every enabled detailer after incoming conditioning and before its local negative prompt. In Replace mode it remains while incoming conditioning is removed. Blank text is skipped; at CFG 1 negative conditioning is inactive.",
   feather:"Blur radius on the final paste boundary. Increase it when a repaired area has a visible seam; keep it low when the edge must remain precise.",
+  restoration_strength:"Blend the correction into the incoming image. 0% bypasses this processor.",
+  separation_scale:"Gaussian sigma in pixels. Larger values keep broader structures in the high-frequency residual.",
+  smoothing_radius:"Sampling distance in pixels on the low-frequency layer at the current pass resolution.",
+  edge_blend_radius:"Width of the treatment on each side of a detected tonal transition, measured in pass pixels.",
+  edge_contrast_limit:"Allow transitions up to this luminance difference on a 0–255 scale. Lower it to protect stronger edges.",
+  tonal_threshold:"Maximum luminance difference between samples on the low-frequency layer, expressed on a 0–255 scale.",
   blend_strength:"Mix the refined patch with the image entering this processor. 100% keeps the full feathered result; 0% passes through the incoming image.",
   noise_mask:"Restrict diffusion noise to the final mask. Enable it to protect nearby pixels; disable it when the whole crop needs coherent reconstruction.",
   force_inpaint:"Process detections even when no resize is needed. Keep it on for corrective detailing; turn it off when you only want regions that require enlargement.",
@@ -52,6 +63,7 @@ export const HELP = {
   tiled_decode:"Decode VAE crops in tiles to reduce peak VRAM. RGB/RGBA normalization and original alpha preservation still apply.",
   device:"Shared SAM device preference. Applies to all detailers even when face detailing is disabled.",
   mode:"Choose how the upscaler determines final dimensions. Use Rescale for a predictable multiplier; use Resize when a specific output width is required.",
+  upscale_strength:"Blend the model output with a plain resize of the input at the same dimensions. At 0%, only the resize runs. At 100%, use the full model result.",
   rescale_factor:"Multiply both image dimensions after model upscaling. Use 1 for restoration only, or a larger value when you need a genuinely larger output.",
   resize_width:"Requested final width in Resize mode; height follows the source aspect ratio. Use it for delivery sizes such as 2048 px or 4096 px wide.",
   resampling_method:"Interpolation for the final dimension adjustment. Lanczos/bicubic usually suit photographs; nearest is intended for hard-edged pixel art or masks.",
@@ -106,7 +118,36 @@ const SAM_HINT_HELP={
   "mask-point-bbox":"Mask-point-bbox: combines the detector box with one positive center point. Recommended for small or visually ambiguous targets.",
   "none":"None: sends the detector box without positive point hints. Useful when the bounding box is already tight and reliable.",
 };
+const restorationHelp = {
+  upscale_strength:"100% uses the full result. Lower it to blend back the original. At 0% only resizing runs, with no model download.",
+  mode:"Choose Rescale to multiply the current size or Resize to set a width in pixels. The other size control is ignored.",
+  rescale_factor:"Use 1 to keep the current size, 1.5 to enlarge by half, or 0.5 to halve both dimensions.",
+  resize_width:"Set the width in pixels. Height follows the original proportions, then both dimensions round up to the selected multiple.",
+  rounding_modulus:"Resize only. With a multiple of 8, a width of 1025 becomes 1032. Keep 8 unless another node needs a larger multiple.",
+  supersample:"Try this for smoother edges. The extra resize uses an image eight times wider and taller, so leave it off for large photos.",
+  resampling_method:"Lanczos keeps photo details crisp. Try bicubic for softer edges, bilinear for speed or nearest for pixel art.",
+};
+const seedHelp = {
+  seed:"Keep the same number to repeat a result. Change it to try a different pattern of fine detail. The global seed takes priority when enabled.",
+  seed_mode:"Fixed reuses your number. Random picks a new one on each run. A global seed overrides both choices.",
+  seedvr_model:"Choose 7B Sharp for fine detail or 3B for lower memory use. Missing files download only when the pass runs above 0% strength.",
+  input_noise_scale:"Adds noise to the photo before processing. Start at 0. Raise slightly to break up overly smooth areas, but watch for lost detail.",
+  latent_noise_scale:"Adds variation while the model rebuilds detail. Leave at 0 for a faithful result. Higher values can change features.",
+};
+const colors = {
+  lab:"LAB helps keep skin tones close to the original. Start here for portraits.",
+  wavelet:"Match broad areas of color while keeping the new fine detail.",
+  wavelet_adaptive:"Adjust color matching to the image. Try this if Wavelet leaves a visible color shift.",
+  hsv:"Match hue, color intensity and brightness. Try this if colors look washed out.",
+  adain:"Match the overall color and contrast of the source. Local colors can still shift.",
+  none:"Keep the model’s colors without matching the original.",
+};
 export function helpText(section,key,value) {
+  if(section==="seedvr2" && key==="color_correction")return colors[value]||HELP.color_correction;
+  if(section==="seedvr2" && seedHelp[key])return seedHelp[key];
+  if(section==="kandinsky" && key==="creativity")return "Start at 2 for subtle changes or 6 for stronger skin and hair texture. Higher values can invent pores and small marks.";
+  if(section==="kandinsky" && ["rescale_factor","resize_width"].includes(key))return restorationHelp[key]+" A 1.5× target runs at 2× first, then shrinks to fit. The largest native scale is 4×.";
+  if((section==="kandinsky"||section==="seedvr2") && restorationHelp[key])return restorationHelp[key];
   if(key==="shadows")return "Negative values deepen shadows, positive values lift them, and zero keeps shadows unchanged.";
   if(key==="highlights")return "Negative values reduce highlights, positive values brighten them, and zero keeps highlights unchanged.";
   if(section==="global_prompts"&&key==="enabled")return "Enable both saved global positive and negative prompts. Turning this off keeps their text in the workflow but excludes both from conditioning.";

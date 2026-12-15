@@ -3,13 +3,15 @@ import copy
 import json
 import math
 import re
-from .advanced_config import ADVANCED, CHOICES as ADV_CHOICES, RANGES as ADV_RANGES
+from .advanced_config import ADVANCED, RESTORATION_PASSES, CHOICES as ADV_CHOICES, RANGES as ADV_RANGES
 
 OUTPUT_DETAILERS = ("face", "breast", "pussy", "hand", "foot")
 DETAILERS = (*OUTPUT_DETAILERS, "hair", "anything")
 LEGACY_REALISM = ("brightness", "grain", "hsv", "levels", "sharpen")
-REALISM = (*LEGACY_REALISM, *ADVANCED)
-ORDER = ("upscaler", *DETAILERS, *REALISM, "dlss5")
+REALISM = (*LEGACY_REALISM[:-1], *RESTORATION_PASSES, LEGACY_REALISM[-1],
+           *(kind for kind in ADVANCED if kind not in RESTORATION_PASSES))
+SR = ("kandinsky", "seedvr2")
+ORDER = ("upscaler", *SR, *DETAILERS, *REALISM, "dlss5")
 DLSS_MODES = ["1x (DLAA / native)", "1.5x (Quality)", "1.724x (Balanced)", "2x (Performance)", "3x (Ultra Performance)", "1K", "2K", "4K", "8K"]
 
 BASE_DETAILER = dict(enabled=True, guide_size=1024, guide_size_for=False, max_size=1024,
@@ -25,14 +27,14 @@ BASE_DETAILER = dict(enabled=True, guide_size=1024, guide_size_for=False, max_si
         device="Prefer GPU",keep_model_loaded=True), sam3_constraint="bounding_box", catalog_revision=0)
 
 DEFAULTS = {
-    "version": 8, "cache_epoch": 0, "ui": {}, "extra_detailers": {}, "passes": {},
-    "order": list(ORDER), "visible": {name: name not in ADVANCED for name in ORDER},
+    "version": 9, "cache_epoch": 0, "ui": {}, "extra_detailers": {}, "passes": {},
+    "order": list(ORDER), "visible": {name: name not in ADVANCED and name not in SR for name in ORDER},
     "entry": {"pause": False, "skip": False, "pause_minutes": 5.0, "wait_indefinitely": False},
     "global_seed": {"enabled": False, "mode": "fixed", "seed": 703203187737355},
     "global_prompts": {"enabled": True, "positive": "", "negative": ""},
     "sam": {"backend": "sam1", "model": "internal:sams/sam_vit_b_01ec64.pth", "device": "Prefer GPU", "enabled": True,
             "keep_model_loaded": True},
-    "upscaler": dict(enabled=True, model="internal:upscale_models/1x-ITF-SkinDiffDetail-Lite-v1.pth",
+    "upscaler": dict(enabled=True, model="internal:upscale_models/1x-ITF-SkinDiffDetail-Lite-v1.pth", upscale_strength=100,
         mode="rescale", rescale_factor=1.5, resize_width=1024, resampling_method="bilinear", supersample=False, rounding_modulus=8),
     "brightness": dict(enabled=True, brightness=1.0, contrast=1.0, saturation=1.0),
     "grain": dict(enabled=True, grain_power=0.08, grain_scale=1.0, grain_sat=1.0, seed=0, seed_mode="time"),
@@ -46,6 +48,11 @@ DEFAULTS = {
         backend="auto", channel_order="auto", hdr="off", global_tone=-1.0, detail=0.3, color=0.3),
 }
 DEFAULTS.update(copy.deepcopy(ADVANCED))
+_sr = dict(enabled=False, upscale_strength=100, mode="rescale", rescale_factor=1.0,
+           resize_width=1024, resampling_method="lanczos", supersample=False, rounding_modulus=8)
+DEFAULTS["kandinsky"] = dict(_sr, creativity=6)
+DEFAULTS["seedvr2"] = dict(_sr, seedvr_model="seedvr2_ema_7b_sharp_fp16.safetensors", seed=42,
+                           seed_mode="fixed", color_correction="lab", input_noise_scale=0.0, latent_noise_scale=0.0)
 for name, detector, prompt in (
     ("face", "face_yolov8m.pt", "detailed realistic eyes, nose, lips and ears texture, detailed eyebrows and eyelashes"),
     ("breast", "female-breast-v4.7.pt", "detailed areola and nipple texture"),
@@ -66,8 +73,8 @@ for name, seed, denoise in (("face", 674025021604975, 0.15), ("breast", 10778588
 DEFAULTS["breast"].update(class_ids=[0,1],class_labels=["breast_pair","breast_single"])
 
 MASK_REGIONS = ("Subject", "Skin", "Background")
-MASK_DEFAULTS = dict(confidence=0.25, iou=0.70, grow=0, feather=0)
-MASK_LIMITS = dict(confidence=(0, 1), iou=(0, 1), grow=(-100, 100), feather=(0, math.inf))
+MASK_DEFAULTS = dict(detector_size=640, confidence=0.25, iou=0.70, grow=0, feather=0)
+MASK_LIMITS = dict(detector_size=(32, 2048), confidence=(0, 1), iou=(0, 1), grow=(-100, 100), feather=(0, math.inf))
 for name in REALISM:
     DEFAULTS[name].update(apply_to="Whole image",
                           region_masks={region: MASK_DEFAULTS.copy() for region in MASK_REGIONS})
@@ -82,6 +89,7 @@ CHOICES = {
     "sam_strategy": ["inherit", "detector_only", "override"],
     "sam3_constraint": ["bounding_box", "detector_mask", "none"],
     "detector_proposal": ["native", "bbox"],
+    "color_correction": ["lab", "wavelet", "wavelet_adaptive", "hsv", "adain", "none"],
     "mode": ["rescale", "resize"], "resampling_method": ["nearest", "bilinear", "bicubic", "lanczos"],
     "sam_detection_hint": ["center-1", "horizontal-2", "vertical-2", "rect-4", "diamond-4", "mask-area", "mask-points", "mask-point-bbox", "none"],
     "sam_mask_hint_use_negative": ["False", "Small", "Outter"],
@@ -101,7 +109,8 @@ RANGES = {
     "bbox_threshold": (0, 1, 0.01), "bbox_dilation": (-512, 512, 1), "bbox_crop_factor": (1, 10, 0.1),
     "sam_dilation": (-512, 512, 1), "sam_threshold": (0, 1, 0.01), "sam_bbox_expansion": (0, 1000, 1),
     "sam_mask_hint_threshold": (0, 1, 0.01), "drop_size": (1, 16384, 1), "cycle": (1, 10, 1), "noise_mask_feather": (0, 100, 1),
-    "rescale_factor": (0.01, 16, 0.01), "resize_width": (1, 48000, 1), "rounding_modulus": (8, 1024, 8),
+    "creativity": (0, 8, 1), "input_noise_scale": (0, 1, 0.01), "latent_noise_scale": (0, 1, 0.01),
+    "upscale_strength": (0, 100, 1), "rescale_factor": (0.01, 16, 0.01), "resize_width": (1, 48000, 1), "rounding_modulus": (8, 1024, 8),
     "brightness": (0, 3, 0.01), "contrast": (0, 3, 0.01), "saturation": (0, 3, 0.01),
     "grain_power": (0, 1, 0.01), "grain_scale": (0.1, 10, 0.1), "grain_sat": (0, 1, 0.01),
     "H": (-255, 255, 1), "S": (-255, 255, 1), "V": (-255, 255, 1),
@@ -167,6 +176,7 @@ def normalize_section(section, default, supplied):
                     lo, hi = MASK_LIMITS[control]
                     if (type(value) not in (int, float) or not math.isfinite(value)
                             or not lo <= value <= hi
+                            or (control == "detector_size" and value % 32 != 0)
                             or (type(default_value) is int and int(value) != value)):
                         raise ValueError(f"Invalid DetailerX {section}.region_masks.{region}.{control}")
                     mask[control] = int(value) if type(default_value) is int else value
@@ -199,6 +209,8 @@ def normalize_section(section, default, supplied):
             valid = isinstance(v, list) and all(isinstance(x, (str, int)) and not isinstance(x, bool) for x in v)
         else:
             valid = isinstance(v, str)
+        if key == "seedvr_model" and valid:
+            valid = bool(re.fullmatch(r'[^/\\:\x00]+\.(?:safetensors|gguf)', v)) and "vae" not in v.lower()
         if not valid:
             raise ValueError(f"Invalid DetailerX {section}.{key}")
         target[key] = int(v) if type(fallback) is int else v
@@ -223,7 +235,7 @@ def normalize(value, _preset=True):
     if not isinstance(value, dict):
         raise ValueError("DetailerX settings must be a JSON object")
     source_version=value.get("version", 1)
-    if source_version not in (1, 2, 3, 4, 5, 6, 7, 8):
+    if source_version not in (1, 2, 3, 4, 5, 6, 7, 8, 9):
         raise ValueError("Unsupported DetailerX settings version; update WorkflowX")
     result = copy.deepcopy(DEFAULTS)
     for section, default in DEFAULTS.items():
@@ -285,6 +297,13 @@ def normalize(value, _preset=True):
     if isinstance(order, list) and "highlights_shadows" not in value and "highlights_shadows" not in order and "gamma" in order:
         at = order.index("gamma") + 1
         order = order[:at] + ["highlights_shadows"] + order[at:]
+    if isinstance(order, list) and "sharpen" in order:
+        migrated = [kind for kind in RESTORATION_PASSES if kind not in value and kind not in order]
+        at = order.index("sharpen")
+        order = order[:at] + migrated + order[at:]
+    if source_version < 9 and isinstance(order, list) and "upscaler" in order:
+        at = order.index("upscaler") + 1
+        order = order[:at] + [kind for kind in SR if kind not in order] + order[at:]
     passes = value.get("passes", {})
     if not isinstance(passes, dict):
         raise ValueError("Invalid DetailerX passes")

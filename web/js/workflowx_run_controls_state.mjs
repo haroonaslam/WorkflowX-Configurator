@@ -30,6 +30,14 @@ function transferPairs(records) {
   });
 }
 
+function activeStops(records, reachable, selective) {
+  if (selective) return [];
+  return records.filter((r) => r.node.type === STOP && isActive(r))
+    .map((r) => records.find((candidate) => candidate.executionId === r.node.properties?.[SELECT]?.executionId &&
+      candidate.node.type === r.node.properties?.[SELECT]?.type))
+    .filter((r) => isActive(r) && reachable.has(r.executionId)).map((r) => r.executionId);
+}
+
 export async function planTargetTransfers(prompt, records, { selective = false, outputIds = [], checkImages, compileSource } = {}) {
   const reachable = new Set(outputIds.flatMap((id) => [...upstream(prompt, id)]));
   const pairs = transferPairs(records);
@@ -41,18 +49,45 @@ export async function planTargetTransfers(prompt, records, { selective = false, 
     if (reachable.has(target.executionId) && loader?.class_type === target.node.type && typeof image === "string" && image.trim()) paths.add(image);
   }
   const validPaths = paths.size ? await checkImages([...paths]) : new Set();
-  const relays = [], lastOutputs = [];
+  const relays = [], lastOutputs = [], placeholders = [];
+  const stops = activeStops(records, reachable, selective);
+  const missing = (target) => {
+    const loader = prompt[target.executionId];
+    const image = loader?.inputs?.image;
+    return reachable.has(target.executionId) && loader?.class_type === target.node.type &&
+      !Array.isArray(image) && !validPaths.has(image);
+  };
+  // Follow native links AND missing mailboxes backwards from each stop.
+  // Explicit same-run producers remain prerequisites even on separate branches.
+  const required = new Set();
+  if (stops.length) {
+    const sources = new Map();
+    const pending = [...stops];
+    for (const { marker, target, source } of pairs) {
+      if (!source) continue;
+      if (transferMode(marker.node) === SAME_RUN && reachable.has(target.executionId)) pending.push(source.executionId);
+      else if (missing(target)) sources.set(target.executionId, source.executionId);
+    }
+    while (pending.length) {
+      const id = pending.pop();
+      if (required.has(id)) continue;
+      for (const parent of upstream(prompt, id)) {
+        required.add(parent);
+        if (sources.has(parent)) pending.push(sources.get(parent));
+      }
+    }
+  }
   const destinations = new Set();
   for (const { marker, sourceMarker, source, target } of pairs) {
     const loader = prompt[target.executionId];
-    const image = loader?.inputs?.image;
     const supportedSource = SOURCES.has(source?.node.type);
     const producerQueued = supportedSource && reachable.has(source.executionId) &&
       (selective || isActive(source));
     const loaderQueued = reachable.has(target.executionId) && loader?.class_type === target.node.type;
     // Linked images are validated by ComfyUI as part of the selected graph.
-    const wantsRelay = loaderQueued && (transferMode(marker.node) === SAME_RUN ||
-      (!Array.isArray(image) && !validPaths.has(image)));
+    const deferred = stops.length && transferMode(marker.node) === LAST_OUTPUT && missing(target) &&
+      !required.has(target.executionId) && !required.has(source?.executionId) && supportedSource && isActive(source);
+    const wantsRelay = !deferred && loaderQueued && (transferMode(marker.node) === SAME_RUN || missing(target));
     if (wantsRelay && !producerQueued && (!supportedSource || !isActive(source) || !compileSource)) {
       const name = target.node.title || target.node.type;
       throw new Error(`${name} needs a source image for this run. Choose an available Image SourceX, or select Last output and load an image.`);
@@ -61,15 +96,16 @@ export async function planTargetTransfers(prompt, records, { selective = false, 
       const sourcePrompt = await compileSource(source.executionId);
       for (const [id, entry] of Object.entries(sourcePrompt)) prompt[id] ??= entry;
     }
-    if (!wantsRelay && !producerQueued) continue;
+    if (!wantsRelay && !producerQueued && !deferred) continue;
     if (destinations.has(target.executionId)) throw new Error("Only one Image TargetX may write to a loader in a queued run.");
     destinations.add(target.executionId);
     const transfer = { id: marker.executionId, source_marker: sourceMarker.executionId, source: source.executionId,
       source_type: source.node.type, target: target.executionId, target_type: target.node.type };
+    if (deferred) placeholders.push(transfer);
     if (wantsRelay) relays.push({ ...transfer, same_run: true, mode: SAME_RUN });
-    else lastOutputs.push({ ...transfer, mode: LAST_OUTPUT });
+    else if (producerQueued) lastOutputs.push({ ...transfer, mode: LAST_OUTPUT });
   }
-  return { relays, lastOutputs };
+  return { relays, lastOutputs, placeholders };
 }
 
 // Observation metadata never adds nodes, links, or executable outputs.
@@ -102,7 +138,11 @@ export function assertAcyclic(prompt, edges) {
   for (const [source, target] of edges) dependencies.get(target)?.push(source);
   const visiting = new Set(), visited = new Set();
   function visit(id) {
-    if (visiting.has(id)) throw new Error("Image TargetX / StopX ordering contains a cycle. Run the source stage separately or select a valid image first.");
+    if (visiting.has(id)) {
+      const path = [...visiting];
+      const cycle = [...path.slice(path.indexOf(id)), id].map(node => `#${node}`).join(" → ");
+      throw new Error(`Image TargetX / StopX ordering contains a cycle (${cycle}). Check the selected source and stop point, or select a valid image first.`);
+    }
     if (visited.has(id)) return;
     visiting.add(id);
     for (const parent of dependencies.get(id) ?? []) visit(parent);
@@ -112,22 +152,21 @@ export function assertAcyclic(prompt, edges) {
 }
 
 // Entries contain instance-qualified identities, so reused subgraphs stay distinct.
-export function buildControls(prompt, records, { selective = false, workflow, nonce, outputIds = [], relays = [] } = {}) {
-  const find = (selection) => records.find((record) => record.executionId === selection?.executionId && record.node.type === selection?.type);
-  const active = isActive;
+export function buildControls(prompt, records, { selective = false, workflow, nonce, outputIds = [], relays = [], placeholders = [] } = {}) {
   const reachable = new Set(outputIds.flatMap((id) => [...upstream(prompt, id)]));
-  const stops = selective ? [] : records.filter((r) => r.node.type === STOP && active(r))
-    .map((r) => find(r.node.properties?.[SELECT])).filter((r) => active(r) && reachable.has(r.executionId)).map((r) => r.executionId);
+  const stops = activeStops(records, reachable, selective);
   const transfers = relays;
   const edges = transfers.flatMap((t) => [
     ...(t.same_run ? [[t.source, t.target]] : []),
     ...stops.filter((id) => id !== t.source).map((id) => [t.source, id]),
   ]);
   assertAcyclic(prompt, edges);
-  for (const t of transfers.filter((t) => t.same_run)) {
+  // A source-less bridge validates the loader's sockets without creating any
+  // pixels. StopX inhibits it and the bridge refuses to load without a real copy.
+  for (const t of [...transfers.filter((t) => t.same_run), ...placeholders]) {
     const original = prompt[t.target];
     prompt[t.target] = { class_type: t.target_type === "WorkflowX_LoadImageXAdv" ? "WorkflowX_ImageTransferLoaderAdv" : "WorkflowX_ImageTransferLoader",
-      inputs: { transfer: t.id, source_node: t.source, settings: JSON.stringify(original), nonce }, _meta: original._meta };
+      inputs: { transfer: t.id, ...(t.same_run ? { source_node: t.source } : {}), settings: JSON.stringify(original), nonce }, _meta: original._meta };
   }
   if (!stops.length && !transfers.length) return null;
   let id = "workflowx_controls";

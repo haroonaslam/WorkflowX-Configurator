@@ -37,10 +37,10 @@ def test_roundtrip_and_migration():
     assert s==config.DEFAULTS
     s["face"]["denoise"]=.23
     assert config.normalize(json.dumps(s))==s
-    with pytest.raises(ValueError):config.normalize({"version":9})
+    with pytest.raises(ValueError):config.normalize({"version":10})
     for version in range(1,7):
         migrated=config.normalize({"version":version})
-        assert migrated["version"]==8
+        assert migrated["version"]==9
         assert migrated["global_prompts"]=={"enabled":True,"positive":"","negative":""}
     configured=config.normalize({"version":7,"global_prompts":{"positive":"global detail","negative":"global artifact"}})
     assert configured["global_prompts"]=={"enabled":True,"positive":"global detail","negative":"global artifact"}
@@ -155,7 +155,7 @@ def test_default_workflow_parity():
     assert byid[570]["widgets_values"]==[config.DEFAULTS["sam"]["model"].split("/")[-1],config.DEFAULTS["sam"]["device"]]
     for stage,nid in zip(config.DETAILERS,[569,571,572,573,574]):
         assert config.DEFAULTS[stage]["detector"]=="internal:ultralytics/"+byid[nid]["widgets_values"][0]
-    up=dict(config.DEFAULTS["upscaler"]);up.pop("enabled");up["model"]=up["model"].split("/")[-1];up["supersample"]="true" if up["supersample"] else "false"
+    up=dict(config.DEFAULTS["upscaler"]);up.pop("enabled");assert up.pop("upscale_strength")==100;up["model"]=up["model"].split("/")[-1];up["supersample"]="true" if up["supersample"] else "false"
     assert list(up.values())==byid[566]["widgets_values"]
     dlss_fields=["upscaling_mode","style","preset","intensity","tone","structure","skin","auto_mask","motion","scene_change_threshold","batch_mode","warmup_frames",None,"backend","channel_order","hdr","global_tone","detail","color"]
     for key,value in zip(dlss_fields,byid[598]["widgets_values"]):

@@ -133,6 +133,10 @@ export function createSegmentRunner({ app, api, storage = globalThis.sessionStor
     if (!target) throw new Error("Choose an existing output node in Run TargetX.");
     if (!app.workflowxCompileSegment) throw new Error("WorkflowX prompt routing is not ready. Refresh ComfyUI.");
     const job = { root, marker, abandoned: false };
+    // api.queuePrompt bypasses ComfyUI's usual per-tab job registration.
+    // Capture the owner before compilation or a tab switch can redirect previews.
+    const manager = app.extensionManager;
+    const owner = manager?.workflow?.activeWorkflow;
     active = job;
     statuses.set(marker, "Preparing");
     try {
@@ -144,6 +148,15 @@ export function createSegmentRunner({ app, api, storage = globalThis.sessionStor
         { partialExecutionTargets: [target.executionId] });
       if (!queued?.prompt_id) throw new Error("ComfyUI did not return a prompt ID.");
       job.promptId = queued.prompt_id;
+      if (owner) {
+        try {
+          const execution = manager.executionStore ?? manager._p?._s?.get?.("execution");
+          execution?.registerJobOwner?.(job.promptId, owner);
+        } catch (error) {
+          // The server already accepted the job. Keep monitoring it.
+          console.warn("Segment RunX could not attach previews to the workflow", error);
+        }
+      }
       if (job.abandoned) return;
       statuses.set(marker, "Queued");
       statuses.set(marker, await monitor(job));

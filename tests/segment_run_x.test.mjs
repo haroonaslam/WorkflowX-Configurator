@@ -70,6 +70,21 @@ test("execution graph exposes active nodes while concurrent canvas reads and ser
   assert.equal(f.root.nodes[0].mode, 4);
 });
 
+test("segment previews belong to the tab that submitted the job even after a tab switch", async () => {
+  const f = fixture();
+  const owner = { path: "original" };
+  const registered = [];
+  const execution = { registerJobOwner: (...args) => registered.push(args) };
+  f.app.extensionManager = { workflow: { activeWorkflow: owner }, _p: { _s: new Map([["execution", execution]]) } };
+  f.api.queuePrompt = async () => {
+    f.app.extensionManager.workflow.activeWorkflow = { path: "other" };
+    return { prompt_id: "fixture-job" };
+  };
+  await f.runner.run(f.marker);
+  assert.deepEqual(registered, [["fixture-job", owner]]);
+  assert.equal(f.runner.status(f.marker), "Completed");
+});
+
 test("segment queues an executable branch without changing canvas modes or later manual edits", async () => {
   const f = fixture();
   f.api.queuePrompt = async (_position, prompt, options) => {

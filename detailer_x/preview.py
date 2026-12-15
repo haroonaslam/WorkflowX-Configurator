@@ -11,7 +11,7 @@ PROCESSOR_IMAGES_TYPE = "DETAILERX_PROCESSOR_IMAGES"
 BUNDLE_VERSION = 1
 
 STAGE_LABELS = {
-    "upscaler": "Upscaler",
+    "upscaler": "Upscaler", "kandinsky": "Kandinsky ImageSR", "seedvr2": "SeedVR2",
     "face": "Face detailer",
     "breast": "Breast detailer",
     "pussy": "Pussy detailer",
@@ -24,6 +24,9 @@ STAGE_LABELS = {
     "hsv": "HSV",
     "levels": "Levels",
     "sharpen": "Lucy Sharpen",
+    "deband_esrgan": "Deband ESRGAN",
+    "fs_lf_smoother": "FS LF Smoother",
+    "fs_edge_blend": "FS Edge-Centered Blend",
     "rgb": "RGB",
     "gamma": "Gamma",
     "highlights_shadows": "Highlights / Shadows",

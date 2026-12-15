@@ -1,5 +1,6 @@
 """Standalone RGB finishing operations. No external node-pack imports."""
 import io
+import math
 import random
 import numpy as np
 import torch
@@ -158,7 +159,179 @@ def highlights_shadows(rgb, shadows, highlights):
     return rgb + weight * delta
 
 
-def process(image,name,s):
+def deband_esrgan(image, settings):
+    from .processing import run_upscale_model
+
+    strength = settings["restoration_strength"] / 100
+    if not strength:
+        return image
+    rgb = image[..., :3]
+    restored = run_upscale_model(image, settings["model"])
+    if restored.shape[1:3] != image.shape[1:3]:
+        restored = torch.nn.functional.interpolate(
+            restored.movedim(-1, 1), size=image.shape[1:3],
+            mode="bilinear", align_corners=False, antialias=True,
+        ).movedim(1, -1)
+    restored = restored.to(rgb).clamp(0, 1)
+    mixed = rgb.lerp(restored, strength)
+    return torch.cat((mixed, image[..., 3:4]), dim=-1) if image.shape[-1] == 4 else mixed
+
+
+def low_frequency_luminance(rgb, sigma):
+    import cv2
+
+    luma = cv2.transform(rgb.astype(np.float32, copy=False),
+                         np.array([[0.2126, 0.7152, 0.0722]], dtype=np.float32))
+    low = cv2.GaussianBlur(luma, (0, 0), sigmaX=sigma, borderType=cv2.BORDER_REFLECT_101)
+    return luma, low
+
+
+def fs_lf_smoother(rgb, settings):
+    """Modify the low-frequency luminance and carry the original residual through."""
+    import cv2
+
+    strength = settings["restoration_strength"] / 100
+    if not strength:
+        return rgb
+    radius = settings["smoothing_radius"]
+    threshold = settings["tonal_threshold"] / 255
+    luma, low = low_frequency_luminance(rgb, settings["separation_scale"])
+    pad_low = cv2.copyMakeBorder(low, radius, radius, radius, radius, cv2.BORDER_REFLECT_101)
+    pad_luma = cv2.copyMakeBorder(luma, radius, radius, radius, radius, cv2.BORDER_REFLECT_101)
+    height, width = low.shape
+    weighted_delta = np.zeros_like(low)
+    total_weight = np.ones_like(low)
+    # Two sparse rings bound the work at large radii. The second check stops
+    # the softened low layer from inviting samples across a hard source edge.
+    for distance, spatial_weight in ((max(1, radius // 2), 1.0), (radius, 0.5)):
+        diagonal = max(1, round(distance / math.sqrt(2)))
+        offsets = ((0, distance), (0, -distance), (distance, 0), (-distance, 0),
+                   (diagonal, diagonal), (-diagonal, diagonal),
+                   (diagonal, -diagonal), (-diagonal, -diagonal))
+        for dy, dx in offsets:
+            rows = slice(radius + dy, radius + dy + height)
+            cols = slice(radius + dx, radius + dx + width)
+            delta = pad_low[rows, cols] - low
+            weight = np.maximum(0, 1 - np.abs(delta) / threshold)
+            weight *= weight
+            weight *= spatial_weight
+            weight *= np.abs(pad_luma[rows, cols] - luma) <= max(3 * threshold, 12 / 255)
+            weighted_delta += weight * delta
+            total_weight += weight
+    # RGB + (new_low - original_low) is equivalent to carrying the original
+    # luma residual forward. One common RGB delta preserves channel differences.
+    change = strength * weighted_delta / total_weight
+    change = np.clip(change, -rgb.min(axis=-1), 1 - rgb.max(axis=-1))
+    return rgb + change[..., None]
+
+
+def edge_blend_centers(low, radius, contrast_limit):
+    """Find low-frequency edge centers between neighboring pixels along their normal."""
+    import cv2
+
+    height, width = low.shape
+    if min(height, width) <= 2 * radius:
+        return
+    gx = cv2.Sobel(low, cv2.CV_32F, 1, 0)
+    gy = cv2.Sobel(low, cv2.CV_32F, 0, 1)
+    angle = cv2.phase(gx, gy)  # Radians, measured from the image x-axis.
+    normal = ((angle * (4 / np.pi) + 0.5).astype(np.uint8) & 3)
+    inner = (slice(radius, height - radius), slice(radius, width - radius))
+
+    for axis, (dy, dx) in enumerate(((0, 1), (1, 1), (1, 0), (1, -1))):
+        def shifted(distance):
+            return low[radius + distance * dy:height - radius + distance * dy,
+                       radius + distance * dx:width - radius + distance * dx]
+
+        step = np.abs(shifted(1) - shifted(0))
+        before = np.abs(shifted(0) - shifted(-1))
+        after = np.abs(shifted(2) - shifted(1))
+        span = shifted(radius) - shifted(1 - radius)
+        contrast = np.abs(span)
+        is_center = ((normal[inner] == axis) & (step >= before) & (step > after)
+                     & (contrast >= 6 / 255) & (contrast <= contrast_limit)
+                     & (step >= contrast / radius))
+        y, x = np.nonzero(is_center)
+        centers = (y + radius) * width + x + radius
+        yield centers, dy * width + dx, span[is_center]
+
+
+def fs_edge_blend(rgb, settings, mask=None):
+    """Exchange equal luma deltas across edge centers and carry the original texture through."""
+    strength = settings["restoration_strength"] / 100
+    if not strength:
+        return rgb
+    radius = settings["edge_blend_radius"]
+    _, low = low_frequency_luminance(rgb, settings["separation_scale"])
+    contrast_limit = settings["edge_contrast_limit"] / 255
+    edges = [(centers, stride, contrast) for centers, stride, contrast in
+             edge_blend_centers(low, radius, contrast_limit) if centers.size]
+    if not edges:
+        return rgb
+
+    band = low.reshape(-1)
+    region = None if mask is None else mask.reshape(-1)
+    pixels = rgb.reshape(-1, 3)
+    shadow_room = pixels.min(axis=1)
+    highlight_room = 1 - pixels.max(axis=1)
+    count = np.zeros(band.size, dtype=np.int32)
+    change = np.zeros_like(band)
+
+    def contributions():
+        for centers, stride, contrast in edges:
+            direction = np.sign(contrast)
+            span = np.abs(contrast)
+            far_a = centers - (radius - 1) * stride
+            far_b = centers + radius * stride
+            endpoint_delta = pixels[far_b] - pixels[far_a]
+            chroma = np.maximum(np.abs(endpoint_delta[:, 0] - endpoint_delta[:, 1]),
+                                np.abs(endpoint_delta[:, 2] - endpoint_delta[:, 1]))
+            # Roll off before the contrast limit and guard color boundaries
+            # such as clothing edges, even if the region mask is imprecise.
+            edge_weight = np.clip((contrast_limit - span) / (contrast_limit * 0.30), 0, 1)
+            edge_weight *= np.clip((24 - 255 * chroma) / 12, 0, 1)
+            if region is not None:
+                edge_weight *= np.minimum(region[far_a], region[far_b])
+            active = edge_weight > 0
+            centers, direction, span, edge_weight = (
+                values[active] for values in (centers, direction, span, edge_weight)
+            )
+            for offset in range(radius):
+                a = centers - offset * stride
+                b = centers + (offset + 1) * stride
+                # A symmetric eased ramp widens the transition about its center.
+                t = (offset + 0.5) / radius
+                target = span * (1.5 * t - 0.5 * t ** 3)
+                correction = ((direction * (band[b] - band[a]) - target)
+                              * (0.5 * strength) * edge_weight)
+                if region is not None:
+                    correction *= np.minimum(region[a], region[b])
+                valid = correction > 0
+                yield a[valid], b[valid], direction[valid], correction[valid]
+
+    # Both endpoints use the same overlap and headroom limits. Even at a
+    # feathered mask boundary, a correction adds exactly what it subtracts.
+    for a, b, _, _ in contributions():
+        np.add.at(count, a, 1)
+        np.add.at(count, b, 1)
+    for a, b, direction, correction in contributions():
+        room = np.where(direction > 0,
+                        np.minimum(highlight_room[a], shadow_room[b]),
+                        np.minimum(shadow_room[a], highlight_room[b]))
+        delta = direction * np.minimum(correction, room) / np.maximum(count[a], count[b])
+        np.add.at(change, a, delta)
+        np.add.at(change, b, -delta)
+    # Original RGB already contains the high-frequency residual. Apply only
+    # the calculated low-frequency correction, equally to all three channels.
+    return rgb + change.reshape(low.shape)[..., None]
+
+
+def process(image,name,s, *, region_mask=None):
+    if name == "deband_esrgan":
+        return deband_esrgan(image, s)
+    frequency_pass = name in ("fs_lf_smoother", "fs_edge_blend")
+    if frequency_pass and not s["restoration_strength"]:
+        return image
     from .processing import cancelled
     from .progress import report
     results=[]
@@ -166,6 +339,16 @@ def process(image,name,s):
     for index,frame in enumerate(image):
         cancelled();report(f'{index+1}/{len(image)} image(s)')
         original=frame.cpu().numpy();rgb=original[...,:3].astype(np.float32)
+        if frequency_pass:
+            if name == "fs_edge_blend":
+                mask = None if region_mask is None else region_mask[index, ..., 0].cpu().numpy()
+                out = fs_edge_blend(rgb, s, mask)
+            else:
+                out = fs_lf_smoother(rgb, s)
+            if original.shape[-1] == 4:
+                out = np.concatenate((out, original[..., 3:4]), axis=-1)
+            results.append(torch.from_numpy(out))
+            continue
         a=u8(rgb*255);seed=s.get('seed',0)+index
         if name=='rgb':out=u8(a.astype(np.float32)+[s['R'],s['G'],s['B']])/255
         elif name=='gamma':out=np.round((a/255.)**s['gamma']*255).astype(np.uint8)/255

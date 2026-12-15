@@ -26,12 +26,32 @@ Open **Node Settings → Detailers → Visible processors** and click **+** besi
 
 For example, run one colour correction over the whole image and a second one over skin. Model presets also apply sampling settings to copied detailers, including disabled copies.
 
+Show the restoration processors from **Node Settings → Detailers → Visible processors**. Then enable its row and open the gear to set its strength and region.
+
+The normal **Upscaler** gear has a **Strength** slider. Set it to 100% for the full model effect, 0% for a plain resize using the chosen output dimensions and resampling method, or an intermediate value to mix the two. Each Upscaler pass saves its own strength. Older workflows default to 100%.
+
+**Kandinsky ImageSR** and **SeedVR2** are optional. Select them under **Settings → Detailers → Visible processors**, then enable the desired row. Both start hidden and disabled in new and migrated workflows. Use **+** for independent passes. WorkflowX includes both engines and installs their libraries through the root requirements. No other custom nodes are required.
+
+Both default to 1×, 100% strength and Lanczos. Rescale, Resize, rounding and supersampling follow Upscaler. Zero strength skips model loading and downloads. Each batch image runs independently with alpha preserved.
+
+- **Kandinsky ImageSR 2.0** needs native CUDA BF16. Creativity ranges from 0 to 8 and defaults to 6. Higher settings can invent detail. The smallest native scale covering the target (1×, 2× or 4×) runs first, followed by exact resizing. Targets above 4× start from 4×. The BF16 bundle uses the configured Hugging Face cache for `kandinskylab/Kandinsky-ImageSR-2.0`.
+- **SeedVR2** defaults to 7B Sharp FP16, LAB color matching, zero input and latent noise and fixed seed 42. Global seeds override local seeds modulo 2³². VAE tiling and CPU offload are automatic. The searchable picker includes ten published variants and local checkpoints from registered seedvr2 paths and `models/SEEDVR2`. They share `ema_vae_fp16.safetensors`.
+
+First active execution fetches only missing published files. Complete local installations run offline. A failed checksum stops the pass and preserves the existing file.
+
+**Deband ESRGAN** defaults to [1× Debandurh_FS Ultra-lite](https://openmodeldb.info/models/1x-Debandurh-FS-Ultra-lite) from DetailerX's local Upscaler assets at **20% strength**. Pick any compatible Upscaler model in its gear. Higher-scale outputs are resized back to the pass input dimensions before blending. If the default checkpoint is missing, install it in `detailer_x/assets/upscale_models` or select an installed model. The checkpoint is provided separately.
+
+**FS LF Smoother** smooths low-frequency luminance while carrying over the original high-frequency detail and color differences. It defaults to **55% strength**, **4 px separation scale**, **40 px smoothing radius**, and a **12/255 tonal threshold**. Adjust **Separation scale** to choose what counts as fine detail, **Smoothing radius** to set the sampling distance, and **Tonal threshold** to limit blending between different tones. Restoration processors start disabled and support Skin, Subject, Background, and Whole image. Compare them separately in the stage preview before combining passes.
+
+**FS Edge-Centered Blend** softens detected tonal transitions on the low-frequency layer. It pairs pixels on opposite sides of each edge and applies equal lightening and darkening while carrying over fine texture. Defaults are **50% strength**, **4 px separation scale**, **20 px blend radius per side**, and **72/255 max edge contrast**. Set **Apply to → Skin** to limit it on a portrait. A feathered mask applies the same weight to both ends of a pair.
+
 ## Regional mask settings
 
 Open the finishing pass gear and choose **Subject**, **Skin**, or **Background** under **Apply to**. Click the gear beside the selector to edit that region's mask. Each pass remembers separate settings for all three regions. **Whole image** bypasses mask detection.
 
 | Control | Default | Effect |
 | --- | --- | --- |
+| Detector size (px) | 640 | Choose how large a preview to use when finding this region. Try 416 or 512 if 640 misses an area. Use multiples of 32 from 32 to 2048. Your output keeps its original size. |
 | Detection confidence | 0.25 | Minimum confidence for a detection, from 0 to 1. Raise it to exclude weaker matches. |
 | Overlap threshold (IoU) | 0.70 | Overlap allowed between detections, from 0 to 1. Lower values suppress overlapping detections more aggressively. |
 | Grow/shrink mask (px) | 0 | Enter −100 to +100 pixels. Positive values expand the selected region. Negative values contract it. |

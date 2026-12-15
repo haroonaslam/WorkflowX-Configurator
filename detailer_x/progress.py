@@ -26,7 +26,7 @@ def report(message):
         active["callback"](" · ".join(part for part in (active["prefix"], message) if part))
 
 
-LABELS = dict(upscaler="Upscaler", face="Face detailer", breast="Breast detailer",
+LABELS = dict(upscaler="Upscaler", kandinsky="Kandinsky ImageSR", seedvr2="SeedVR2", face="Face detailer", breast="Breast detailer",
               pussy="Pussy detailer", hand="Hand detailer", foot="Foot detailer",
               brightness="Realism: brightness / contrast / saturation", grain="Realism: grain",
               hsv="Realism: HSV", levels="Realism: levels", sharpen="Realism: Lucy sharpen",

@@ -123,7 +123,7 @@ def _error(node_id, exc):
             "exception_type": "WorkflowX.RunControlError", "traceback": [], "current_inputs": {}}
 
 
-async def publish_last_outputs(executor, job, prompt_id):
+async def publish_last_outputs(server, client_id, history, job, prompt_id):
     records = []
     for transfer, png, captured_at in job["pending_last_outputs"]:
         try:
@@ -136,16 +136,16 @@ async def publish_last_outputs(executor, job, prompt_id):
                             capture_id=capture.get("selected"), completed_at=captured_at, session=HISTORY.session))
     if not records:
         return
-    outputs = executor.history_result["outputs"]
+    outputs = history["outputs"]
     key = job["control"]
     if key is None:
         key = "workflowx_last_output"
         while key in outputs:
             key += "_"
-        executor.history_result["meta"][key] = {}
+        history["meta"][key] = {}
     outputs.setdefault(key, {}).setdefault("workflowx_transfers", []).extend(records)
     for record in records:
-        executor.server.send_sync("workflowx_image_transfer", record, executor.server.client_id)
+        server.send_sync("workflowx_image_transfer", record, client_id)
 
 
 def install_execution_hooks():
@@ -230,8 +230,12 @@ def install_execution_hooks():
         token = _job.set(job)
         try:
             result = await original_prompt(self, prompt, prompt_id, extra_data or {}, execute_outputs or [])
-            if job and job["pending_last_outputs"] and self.success:
-                await publish_last_outputs(self, job, prompt_id)
+            # Concurrent ComfyUI returns a PromptRun. Older versions keep
+            # completion state on the executor and return None.
+            run = result if hasattr(result, "history_result") else self
+            if job and job["pending_last_outputs"] and run.success:
+                await publish_last_outputs(self.server, (extra_data or {}).get("client_id"),
+                                           run.history_result, job, prompt_id)
             return result
         finally:
             _job.reset(token)

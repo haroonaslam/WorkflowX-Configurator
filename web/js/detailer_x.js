@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { DETAILERS, REALISM, ORDER, applyVisibility, moveVisible, LABELS, MIN_WIDTH, PRESET_FIELDS, DETAILER_GEAR_TABS, presetValues, modified, applyPreset, customPreset, helpText, restore, serialize, rows, bodyHeight, minimumSize,profileStages,stageType,duplicatePass,defaultPassOrder,detailerNames,isDetailer,stage,labelFor,stageDescription,reconcileOutputSlots } from "./detailer_x_state.mjs?v=29";
+import { DETAILERS, REALISM, ORDER, applyVisibility, moveVisible, LABELS, MIN_WIDTH, PRESET_FIELDS, DETAILER_GEAR_TABS, presetValues, modified, applyPreset, customPreset, helpText, restore, serialize, rows, bodyHeight, minimumSize,profileStages,stageType,duplicatePass,defaultPassOrder,detailerNames,isDetailer,stage,labelFor,stageDescription,reconcileOutputSlots } from "./detailer_x_state.mjs?v=33";
 
 const TYPE="WorkflowX_DetailerX";
 let metadata;
@@ -101,7 +101,12 @@ function button(text, action, cls="") {
   const descriptions={"Cancel":"Close without applying unsaved changes.","Apply":"Apply these settings to this node only; reusable preset defaults are unchanged.","Save and Apply":"Save this preset to the local reusable library and apply it to this node. Other nodes retain their own snapshots.","Save As":"Create a separate reusable preset using this draft and apply it to this node.","Restore Built-in Defaults":"Reset this preset draft to its original shipped values. Save and Apply persists the restoration.","Reset to Saved Baseline":"Discard draft and node-local overrides, restoring the selected preset's saved snapshot.","Restore workflow defaults":"Reset this stage to its shipped processor or catalog defaults while retaining the selected model profile's sampling fields. Apply commits the change to this node.","Show adjustments ▾":"Expand individual realism controls without changing their enabled states.","Hide adjustments ▴":"Collapse individual realism controls without disabling their processing."};
   help(b,descriptions[text]||`Select ${text}.`);return b;
 }
-function title(key){if(key==="enable_dlaa_reconstruction")return "Enable DLAA Reconstruction";return key.replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase());}
+const restorationLabels = {seedvr_model:"SeedVR2 model",upscale_strength:"Strength", restoration_strength:"Strength", separation_scale:"Separation scale (px)",
+  smoothing_radius:"Smoothing radius (px)", tonal_threshold:"Tonal threshold (0–255)",
+  edge_blend_radius:"Blend radius (px per side)", edge_contrast_limit:"Max edge contrast (0–255)"};
+function title(key){
+  if (Object.hasOwn(restorationLabels, key)) return restorationLabels[key];
+  if(key==="enable_dlaa_reconstruction")return "Enable DLAA Reconstruction";return key.replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase());}
 function dirty(node){node.setDirtyCanvas?.(true,true);app.graph?.change?.();}
 function persist(node){const value=serialize(node._dx.state);node._dx.widget.value=value;if(node._dx.widget.inputEl)node._dx.widget.inputEl.value=value;node.properties??={};node.properties.detailer_x=JSON.parse(value);if(node._dx.presetButton)node._dx.presetButton.textContent=presetLabel(node._dx.state);dirty(node);syncEntry(node);}
 
@@ -226,13 +231,38 @@ function inputConnected(node,name){
   const input=node.inputs?.find?.(item=>item.name===name);
   return !!input&&(input.link!==null&&input.link!==undefined||Array.isArray(input.links)&&input.links.length>0);
 }
+// These routes bypass /prompt, where ComfyUI normally stamps websocket
+// events with the workflow that owns their previews.
+function rerunExtraData(workflow){
+  const extra={extra_pnginfo:{workflow}};
+  if(typeof workflow?.id==="string"&&workflow.id)extra.workflow_metadata={workflow_id:workflow.id};
+  return extra;
+}
+async function submitRerun(route,options){
+  // New ComfyUI versions require per-tab ownership for jobs queued after
+  // page load. Capture the initiating tab before another workflow can open.
+  const manager=app.extensionManager;
+  const workflow=manager?.workflow?.activeWorkflow;
+  const response=await api.fetchApi(route,options);
+  const data=await response.json();
+  if(response.ok&&data.prompt_id&&workflow){
+    try{
+      const execution=manager.executionStore??manager._p?._s?.get?.("execution");
+      execution?.registerJobOwner?.(data.prompt_id,workflow);
+    }catch(error){
+      // The backend already accepted this run. Never retry it for a UI error.
+      console.warn("DetailerX could not attach previews to the workflow",error);
+    }
+  }
+  return {response,data};
+}
 async function connectedRerun(node,graph,target){
-  const response=await api.fetchApi("/workflowx_configurator/detailer_x/connected_rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),target,prompt:graph.output,settings:serialize(node._dx.state),client_id:api.clientId,extra_data:{extra_pnginfo:{workflow:graph.workflow}}})});
-  const data=await response.json();if(!response.ok)throw new Error(data.error||"Unable to queue the connected DetailerX branch");return data;
+  const {response,data}=await submitRerun("/workflowx_configurator/detailer_x/connected_rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),target,prompt:graph.output,settings:serialize(node._dx.state),client_id:api.clientId,extra_data:rerunExtraData(graph.workflow)})});
+  if(!response.ok)throw new Error(data.error||"Unable to queue the connected DetailerX branch");return data;
 }
 async function connectedSelectiveRun(node,graph,target,stageName){
-  const response=await api.fetchApi("/workflowx_configurator/detailer_x/connected_selective_rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),target,prompt:graph.output,settings:serialize(node._dx.state),stage:stageName,client_id:api.clientId,extra_data:{extra_pnginfo:{workflow:graph.workflow}}})});
-  const data=await response.json();if(!response.ok)throw new Error(data.error||"Unable to queue connected selective refinement");return data;
+  const {response,data}=await submitRerun("/workflowx_configurator/detailer_x/connected_selective_rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),target,prompt:graph.output,settings:serialize(node._dx.state),stage:stageName,client_id:api.clientId,extra_data:rerunExtraData(graph.workflow)})});
+  if(!response.ok)throw new Error(data.error||"Unable to queue connected selective refinement");return data;
 }
 function updateRefineButtons(node){
   const x=node._dx;if(!x?.refineButtons)return;
@@ -258,8 +288,8 @@ async function selectiveRun(node,stageName,source,maskMode){
       x.message=`Queued selective refinement · ${labelFor(x.state,stageName)} · connected original input`;
       return;
     }
-    const response=await api.fetchApi("/workflowx_configurator/detailer_x/selective_rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),token:x.entry.token,target,prompt:graph.output,settings:serialize(x.state),stage:stageName,source,mask_mode:maskMode,client_id:api.clientId,extra_data:{extra_pnginfo:{workflow:graph.workflow}}})});
-    const data=await response.json();if(!response.ok)throw new Error(data.error||"Unable to queue selective refinement");
+    const {response,data}=await submitRerun("/workflowx_configurator/detailer_x/selective_rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),token:x.entry.token,target,prompt:graph.output,settings:serialize(x.state),stage:stageName,source,mask_mode:maskMode,client_id:api.clientId,extra_data:rerunExtraData(graph.workflow)})});
+    if(!response.ok)throw new Error(data.error||"Unable to queue selective refinement");
     x.entry={...x.entry,state:"queued",can_rerun:false,can_refine_original:false,can_refine_output:false,queue_mode:"selective"};
     x.message=`Queued selective refinement · ${labelFor(x.state,stageName)} · ${source==="original"?"original input":maskMode==="reuse"?"latest output · reuse mask":"latest output · remask"}`;
   }finally{x.entryPending=false;updateEntry(node);}
@@ -339,8 +369,8 @@ function renderEntry(node){
         x.entry={...x.entry,...queued,state:"queued",can_rerun:false,can_refine_original:false,can_refine_output:false,queue_mode:"connected"};x.message="Connected image queued — running only required upstream dependencies and downstream consumers.";
         return;
       }
-      const response=await api.fetchApi("/workflowx_configurator/detailer_x/rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),token:x.entry.token,target,prompt:graph.output,settings:serialize(x.state),client_id:api.clientId,extra_data:{extra_pnginfo:{workflow:graph.workflow}}})});
-      const data=await response.json();
+      const {response,data}=await submitRerun("/workflowx_configurator/detailer_x/rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),token:x.entry.token,target,prompt:graph.output,settings:serialize(x.state),client_id:api.clientId,extra_data:rerunExtraData(graph.workflow)})});
+
       if(response.status===409&&data.code==="upstream_changed"){
         const queued=await connectedRerun(node,graph,target);x.entry={...x.entry,...queued};x.message="Upstream input changed — running the current DetailerX branch.";
       }else if(!response.ok)throw new Error(data.error);
@@ -574,6 +604,10 @@ function nodeSettings(node){
         const label=labelFor(state,processor);
         input.type="checkbox";input.checked=Boolean(visible[processor]);
         input.setAttribute("aria-label",`Show ${label}`);
+        if(["kandinsky","seedvr2"].includes(stageType(state,processor))){
+          const tip=stageDescription(state,processor)+" Showing the row leaves it off until you enable it.";
+          help(input,tip);help(visibility,tip);
+        }
         input.addEventListener("change",()=>visible[processor]=input.checked);
         const add=button("+",()=>{
           const id=duplicatePass(state,processor);
@@ -653,16 +687,36 @@ function optionLabel(key,value){
     sam3_mode:{refine_detector:"Refine detector",concept_with_detector:"Hybrid — detector + concept",bbox_controlled:"BBox controlled",concept_only:"Fully text-guided"},
     sam3_constraint:{bounding_box:"Bounding box",detector_mask:"Detector mask",none:"No post-constraint"},
     detector_proposal:{native:"Native — use SEGM shape",bbox:"Bounding box — force rectangle"},
+    color_correction:{lab:"LAB",wavelet:"Wavelet",wavelet_adaptive:"Adaptive Wavelet",hsv:"HSV",adain:"AdaIN",none:"None"},
     preset:{0:"Default",1:"Preset #1",2:"Preset #2",3:"Preset #3"},
     model_preset:{Default:"Default — runtime choice",J:"J — softer / less ghosting",K:"K — quality-oriented",L:"L — stronger reconstruction",M:"M — texture-oriented"},
     sam_detection_hint:{"center-1":"center-1 — general default","horizontal-2":"horizontal-2 — wide target","vertical-2":"vertical-2 — tall target","rect-4":"rect-4 — broad coverage","diamond-4":"diamond-4 — interior coverage","mask-area":"mask-area — use SEGM shape","mask-points":"mask-points — combine detections","mask-point-bbox":"mask-point-bbox — small target","none":"none — box only"},
   };
   return labels[key]?.[value]||value;
 }
+function seedPicker(object, onEdit) {
+  const titleFor = () => metadata.seedvr_models?.find(m=>m.id===object.seedvr_model)?.title || object.seedvr_model;
+  const tip = helpText("seedvr2","seedvr_model");
+  const picker = button(titleFor(), async () => {
+    try {
+      const response = await api.fetchApi("/workflowx_configurator/detailer_x/seedvr_models");
+      if (response.ok) metadata.seedvr_models = await response.json();
+    } catch (error) { console.warn("Unable to refresh SeedVR2 inventory",error); }
+    searchable("SeedVR2 model",metadata.seedvr_models||[],object.seedvr_model,id=>{
+      object.seedvr_model=id;
+      picker.textContent=titleFor();
+      help(picker,tip+" "+id);
+      onEdit?.();
+    },tip);
+  },"dx-model");
+  picker.setAttribute("aria-label","SeedVR2 model");
+  return help(picker,tip+" "+object.seedvr_model);
+}
 function field(section,key,object,onEdit){
   const display=section==="global_prompts"?(key==="enabled"?"Enable Global Prompts":`Global ${title(key)} Prompt`):title(key),row=el("label","dx-field"),caption=el("span","",display);row.append(caption);
   const kind=assetKind(section,key);let control;
-  if(kind){
+  if(key==="seedvr_model")control=seedPicker(object,onEdit);
+  else if(kind){
     control=button(object[key],()=>{
       let choices=section==="sam"&&key==="model"&&object.backend==="sam3.1"
         ?(metadata.sam3_checkpoints||[]):metadata.assets[kind];
@@ -700,7 +754,7 @@ function field(section,key,object,onEdit){
   }
   else if(optionsFor(section,key)){control=el("select");for(const v of optionsFor(section,key)){const o=el("option","",optionLabel(key,v));o.value=v;control.append(o);}control.value=object[key];control.addEventListener("change",()=>{object[key]=typeof object[key]==="number"?Number(control.value):control.value;control.setAttribute("aria-description",helpText(section,key,object[key]));});}
   else if(typeof object[key]==="boolean"){control=el("input");control.type="checkbox";control.checked=object[key];control.addEventListener("change",()=>object[key]=control.checked);}
-  else if(key==="blend_strength"){
+  else if(key==="blend_strength" || key==="restoration_strength" || key==="upscale_strength"){
     const slider=el("div","dx-range"),readout=el("output");
     control=el("input");
     const [min,max,step]=metadata.ranges[key];
@@ -761,10 +815,11 @@ function maskGear(draft, region, trigger) {
     d.close();
   });
   const fields = [
-    ["confidence", "Detection confidence", 0, 1, 0.01, "Minimum confidence for a YOLO detection."],
-    ["iou", "Overlap threshold (IoU)", 0, 1, 0.01, "Overlap threshold for suppressing duplicate detections."],
-    ["grow", "Grow/shrink mask (px)", -100, 100, 1, "Positive values expand the selected region. Negative values contract it."],
-    ["feather", "Feather (px)", 0, undefined, 1, "Soften the adjusted boundary at the current pass resolution."],
+    ["detector_size", "Detector size (px)", 32, 2048, 32, "Sets the size of the preview used to find the region. Try 416 or 512 if 640 misses an area. Your output keeps its original size."],
+    ["confidence", "Detection confidence", 0, 1, 0.01, "Lower this to include weaker matches. Raise it if the wrong areas are being selected."],
+    ["iou", "Overlap threshold (IoU)", 0, 1, 0.01, "Lower this to remove more overlapping matches. Raise it to keep more of them."],
+    ["grow", "Grow/shrink mask (px)", -100, 100, 1, "Use a positive number to extend the effect past the edge. Use a negative number to bring it inward."],
+    ["feather", "Feather (px)", 0, undefined, 1, "Increase this to blend the effect gradually at the edges. Zero keeps the edge sharp."],
   ];
   const controls = fields.map(([key, label, min, max, step, description]) => {
     const row = el("label", "dx-field");
@@ -772,15 +827,15 @@ function maskGear(draft, region, trigger) {
     Object.assign(control, {type:"number", min, step, required:true, value:draft.region_masks[region][key]});
     if (max !== undefined) control.max = max;
     help(control, description);
-    row.append(el("span", "", label), control);
+    row.append(help(el("span", "", label), description), control);
     body.append(row);
     return [key, control];
   });
-  footer.append(button("Cancel", () => d.close()), button("Apply", () => {
+  footer.append(help(button("Cancel", () => d.close()), "Discard the changes made in this mask window."), help(button("Apply", () => {
     if (!form.reportValidity()) return;
     draft.region_masks[region] = Object.fromEntries(controls.map(([key, control]) => [key, control.valueAsNumber]));
     d.close();
-  }, "dx-primary"));
+  }, "dx-primary"), "Keep these mask settings. Choose Apply in the processor window to save them."));
   controls[0][1].focus();
 }
 
@@ -853,6 +908,10 @@ function gear(node,section){
     if(REALISM.includes(kind)){
       const fieldRow = field(kind, "apply_to", draft);
       const select = fieldRow.querySelector("select");
+      select.setAttribute("aria-label", "Apply to");
+      const regionTip = "Choose which part of the image receives this effect. Background selects the area outside detected people.";
+      help(select, regionTip);
+      help(fieldRow.firstElementChild, regionTip);
       // Keep the gear outside the select's label so both are independent controls.
       const row = el("div", "dx-field");
       const controls = el("div", "dx-region-controls");
@@ -861,7 +920,7 @@ function gear(node,section){
         maskButton.disabled = draft.apply_to === "Whole image";
         const label = maskButton.disabled ? "Mask settings" : `${draft.apply_to} mask settings`;
         maskButton.setAttribute("aria-label", label);
-        help(maskButton, maskButton.disabled ? "Select Subject, Skin, or Background to adjust the mask." : label);
+        help(maskButton, maskButton.disabled ? "Select Subject, Skin, or Background to adjust the mask." : `Adjust how the ${draft.apply_to.toLowerCase()} is selected and soften or move its edges.`);
       };
       select.addEventListener("change", updateGear);
       updateGear();
@@ -903,13 +962,23 @@ function render(node){
     row.append(help(el("span","dx-label",label),description));
     if(stageType(state,name)==="upscaler"){
       const b=button(s.model.split("/").at(-1),()=>searchable("Upscale model",metadata.assets.upscale_models,s.model,v=>{s.model=v;persist(node);render(node);}),"dx-model");help(b,`${helpText(name,"model")} Current: ${s.model}`);row.append(b);
+    }else if(stageType(state,name)==="seedvr2"){
+      row.append(seedPicker(s,()=>{persist(node);render(node);}));
+    }else if(stageType(state,name)==="kandinsky"){
+      const wrap=el("label","dx-number"),input=el("input");
+      Object.assign(input,{type:"number",min:0,max:8,step:1,value:s.creativity,required:true});
+      input.setAttribute("aria-label",label+" creativity");
+      help(input,helpText("kandinsky","creativity"));
+      input.addEventListener("input",()=>{if(input.checkValidity()){s.creativity=Number(input.value);persist(node);}});
+      input.addEventListener("change",()=>{input.value=s.creativity;});
+      wrap.append(help(el("span","","Creativity"),helpText("kandinsky","creativity")),input);row.append(wrap);
     }else if(isDetailer(state,name)){
       const wrap=el("label","dx-number"),input=el("input");input.type="number";Object.assign(input,{min:0,max:1,step:0.01,value:s.denoise});help(input,helpText(name,"denoise"));input.setAttribute("aria-label",`${label} denoise`);input.addEventListener("input",()=>{if(input.checkValidity()&&input.value!==""){s.denoise=Number(input.value);persist(node);}});input.addEventListener("change",()=>{if(!input.checkValidity()||input.value==="")input.value=s.denoise;});wrap.append(el("span","","Denoise"),input);row.append(wrap);
     }else if(stageType(state,name)==="dlss5"){
       const b=button(s.upscaling_mode,()=>searchable("DLSS5 upscaling mode",metadata.choices.upscaling_mode.map(v=>({id:v,label:v})),s.upscaling_mode,v=>{s.upscaling_mode=v;persist(node);render(node);}),"dx-model");help(b,helpText(name,"upscaling_mode"));row.append(b);
     }else row.append(el("span"));
     const refine=button("▶",()=>selectiveMenu(node,name,refine),"dx-refine");help(refine,`Choose how to run only ${label}: use the original input, reuse its previous output mask when available, or remask the latest output. Other DetailerX processors do not run. If no input is retained, Original evaluates only the connected ancestors required to supply the image.`);refine.setAttribute("aria-label",`Selectively refine with ${label}`);x.refineButtons.push(refine);row.append(refine);
-    if(name!=="realism"){const b=button("⚙",()=>gear(node,name),"dx-gear");help(b,`${label} advanced settings. Changes apply to this node only.`);b.setAttribute("aria-label",`${label} advanced settings`);row.append(b);}else row.append(el("span"));
+    if(name!=="realism"){const b=button("⚙",()=>gear(node,name),"dx-gear");help(b,stageType(state,name)==="kandinsky"?"Adjust texture, strength and output size. Use 1× to keep the current dimensions.":stageType(state,name)==="seedvr2"?"Choose a model, set the output size and adjust strength, color and noise.":`${label} advanced settings. Changes apply to this node only.`);b.setAttribute("aria-label",`${label} advanced settings`);row.append(b);}else row.append(el("span"));
     root.append(row);
   }
   const footer=el("div","dx-footer");x.status=el("span","dx-status",x.message||"Ready · final image + processor preview bundle");x.status.setAttribute("role","status");footer.append(x.status,help(button("Clear cache",()=>{state.cache_epoch=(state.cache_epoch||0)+1;persist(node);x.message="Fresh processing on next queue";render(node);}),"Invalidate this node's cached stages on the next queue, including realized time-based grain. Does not affect other nodes."));root.append(footer);

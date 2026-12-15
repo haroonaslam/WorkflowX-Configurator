@@ -2,8 +2,10 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { buildGraphInventory } from "./key_config_graph.mjs";
 import { outputLabel, SEGMENT_QUEUE_FLAG, segmentPrompt } from "./segment_run_x_state.mjs";
+// ComfyUI sends no-store for .js but browsers can reuse older .mjs files.
+// Bump the planner revision when the queue contract changes.
 import { STOP, SOURCE, TARGET, SELECT, SOURCES, LOADERS, CAPTURE_METADATA, LAST_OUTPUT, SAME_RUN,
-  buildControls, captureObservers, planTargetTransfers, transferMode } from "./workflowx_run_controls_state.mjs";
+  buildControls, captureObservers, planTargetTransfers, transferMode } from "./workflowx_run_controls_state.mjs?v=stopx-bootstrap-2";
 import { HISTORY_ROUTE, historyContext, createHistoryNavigator, createHistoryRequest } from "./workflowx_source_history.mjs";
 
 const root = () => app.rootGraph ?? app.graph;
@@ -85,7 +87,7 @@ function attach(node) {
     const mode = document.createElement("select");
     mode.setAttribute("aria-label", "Transfer timing");
     mode.append(new Option("Last output", LAST_OUTPUT), new Option("Use in this run", SAME_RUN));
-    mode.title = "Last output reuses the selected image and fetches a fresh one only when needed.";
+    mode.title = "Last output reuses a valid image. If it’s missing, stages beyond StopX wait for their source to run. Use in this run always requests a fresh image.";
     mode.addEventListener("change", () => {
       root().beforeChange?.();
       node.properties.workflowx_transfer_mode = mode.value;
@@ -246,7 +248,7 @@ app.registerExtension({
       const selective = captureOnly || !!body.partial_execution_targets?.length || !!rgthree?.queueNodeIds?.length;
       const outputIds = body.partial_execution_targets?.length ? body.partial_execution_targets.map(String) : inventory.filter((r) => body.prompt[r.executionId] &&
         (r.node.constructor.nodeData?.output_node || r.node.constructor.output_node)).map((r) => r.executionId);
-      const { relays, lastOutputs } = await planTargetTransfers(body.prompt, inventory, { selective, outputIds, checkImages,
+      const { relays, lastOutputs, placeholders } = await planTargetTransfers(body.prompt, inventory, { selective, outputIds, checkImages,
         compileSource: app.workflowxCompileSegment && (async (id) => {
           const { result } = await app.workflowxCompileSegment(graph, id);
           return segmentPrompt(result.output, id);
@@ -254,7 +256,7 @@ app.registerExtension({
       });
       if (root() !== graph) throw new Error("Workflow changed while preparing Image TargetX. Queue again.");
       const workflowId = graph.id ?? graph.uuid;
-      buildControls(body.prompt, inventory, { selective, outputIds, relays, workflow: workflowId, nonce: crypto.randomUUID() });
+      buildControls(body.prompt, inventory, { selective, outputIds, relays, placeholders, workflow: workflowId, nonce: crypto.randomUUID() });
       // Relay helpers carry execution metadata. Only real outputs should be
       // eligible to make ComfyUI accept this queue.
       if (relays.length && !body.partial_execution_targets?.length) body.partial_execution_targets = outputIds;

@@ -142,9 +142,10 @@ async def checks(directory):
         outputs = [id for id, n in p.items() if getattr(nodes.NODE_CLASS_MAPPINGS[n["class_type"]], "OUTPUT_NODE", False)]
         valid = await execution.validate_prompt("validate", p, selected_outputs if selected_outputs is not None else outputs)
         assert valid[0], valid
-        await executor.execute_async(p, uuid.uuid4().hex, {"client_id": "fixture", **(extra_data or {})}, valid[2])
-        assert executor.success is expected_success, executor.status_messages
-        return executor.history_result["outputs"]
+        result = await executor.execute_async(p, uuid.uuid4().hex, {"client_id": "fixture", **(extra_data or {})}, valid[2])
+        state = result if hasattr(result, "history_result") else executor
+        assert state.success is expected_success, state.status_messages
+        return state.history_result["outputs"]
 
     # Both absent destination modes use exactly this prompt: no destination API
     # entry is required. The loader's original file stays byte-for-byte intact.
@@ -213,8 +214,8 @@ async def checks(directory):
     uncached = execution.PromptExecutor(server, cache_type=execution.CacheType.NONE,
                                        cache_args={"ram": 1, "ram_inactive": 1, "lru": 0})
     isolated_id = uuid.uuid4().hex
-    await uncached.execute_async(prompt(), isolated_id, {"client_id": "fixture", **metadata}, ["out"])
-    assert uncached.success and controls.HISTORY.describe(key)["count"] == 3
+    result = await uncached.execute_async(prompt(), isolated_id, {"client_id": "fixture", **metadata}, ["out"])
+    assert (result if hasattr(result, "history_result") else uncached).success and controls.HISTORY.describe(key)["count"] == 3
     print("PASS passive history captures with ComfyUI's cache disabled")
 
     last_metadata = {controls.CAPTURE_METADATA: dict(metadata[controls.CAPTURE_METADATA], last_outputs=[{
@@ -292,6 +293,34 @@ async def checks(directory):
     assert Image.open(directory / "temp" / result["subfolder"] / "image.png").size == (13, 9)
     assert "after" not in TRACE
     print("PASS real PreviewImage capture before StopX")
+
+    # Only the first preview can run. The second loader has a validation-only
+    # bridge without a source, transfer, or file, including on cached requeues.
+    for kind in ("LoadImage", "WorkflowX_LoadImageX", "WorkflowX_LoadImageXAdv"):
+        conf = config(same=True)
+        conf["stops"] = ["first"]
+        conf["transfers"][0].update(source="first", source_type="PreviewImage")
+        p = prompt(conf, same=True)
+        p["first"] = {"class_type": "PreviewImage", "inputs": {"images": ["src", 0]}}
+        p["target"]["inputs"]["source_node"] = "first"
+        p["second"] = {"class_type": "PreviewImage", "inputs": {"images": ["target", 0]}}
+        p["pending"] = {"class_type": controls.ADV_BRIDGE if kind.endswith("Adv") else controls.BRIDGE,
+                        "inputs": {"transfer": "waiting", "nonce": uuid.uuid4().hex,
+                                   "settings": json.dumps({"class_type": kind, "inputs": {"image": "expired.png [temp]"}})}}
+        p["save"] = {"class_type": "SaveImage", "inputs": {"images": ["pending", 0], "filename_prefix": "forbidden"}}
+        metadata = {"workflow": conf["workflow"], "captures": [
+            {"marker": "stage2", "source": "second", "source_type": "PreviewImage"}],
+            "last_outputs": [{"id": "waiting", "source_marker": "stage2", "source": "second",
+                              "source_type": "PreviewImage", "target": "pending", "target_type": kind}]}
+        for _ in range(2):
+            history = await run(p, selected_outputs=["first", "second", "save"],
+                                extra_data={controls.CAPTURE_METADATA: metadata})
+            assert history["control"]["workflowx_stopped"] == "first"
+            assert [r["id"] for r in history["control"]["workflowx_transfers"]] == ["pair"]
+            assert not {"second", "save", "pending"}.intersection(history)
+            assert not any(name == "workflowx_source_history" for name, _ in server.events)
+            assert not list((directory / "output").glob("forbidden*"))
+    print("PASS cold and cached StopX runs never process, publish or save a placeholder")
 
     p = prompt(config())
     p["async"] = {"class_type": "FixtureAsync", "inputs": {}}

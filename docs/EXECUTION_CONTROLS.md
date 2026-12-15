@@ -46,7 +46,7 @@ The transfer uses the first image of the first produced batch. Save/preview sour
 
 | Mode | Current job | Destination selection after copying |
 |---|---|---|
-| **Last output** (default) | Uses the image already selected in the destination loader, including a manually loaded image or a history selection. A missing or expired image uses the relay for this job only. | A source that produces a new image during a successful job updates the loader at the end. The mode remains **Last output**. |
+| **Last output** (default) | Uses the image already selected in the destination loader, including a manually loaded image or a history selection. A missing or expired image needed by the current stage uses the relay for this job only. | A source that produces a new image during a successful job updates the loader at the end. The mode remains **Last output**. |
 | **Use in this run** | Runs the needed source path before an executing destination and supplies its result, even if the loader already has an image. | Selects the copied image for later jobs. |
 
 **A muted or bypassed destination still receives the copy** and keeps its mode. In a normal run it receives the image for future use. SourceX and TargetX controls must be active to request the automatic transfer.
@@ -54,6 +54,10 @@ The transfer uses the first image of the first produced batch. Save/preview sour
 Load ImageX Adv automatically selects **Direct** mode and retains its other processing settings. Native Load Image and basic Load ImageX select the copied temporary image without an additional mode switch.
 
 ### Ordering and selective runs
+
+After a restart, several temporary images may expire together. With **Last output**, a loader beyond the active StopX boundary can use a validation-only placeholder. It has no image pixels and never enters processing, saved files or history. Run the first stage normally, then use Segment RunX for the next stage. Once a real image arrives, the loader reuses it.
+
+Segment RunX and DetailerX reruns register their jobs with the originating ComfyUI tab. If a saved image reaches Image SourceX but the canvas stays blank after an update, refresh the tab to load the current extension before starting the next run.
 
 Copies needed by a same-run relay are ordered before an applicable StopX. **Last output** transfers are delivered at successful completion, including intentional StopX completion. For repeated refiner runs, queue Stage 1 once, then use Segment RunX for Stage 2 with **Last output** selected. As long as the loader has a usable image, the refiner reuses it and Stage 1 only runs if the refiner otherwise depends on it.
 

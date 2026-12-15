@@ -10,7 +10,7 @@ Use the following structure as a starting point. Replace all bracketed values us
 {
   "subject": {
     "subject": "[supplied character name or neutral subject descriptor]",
-    "subject_proportions": "[visible head and neck scale relative to shoulders and torso, relative torso and leg spans, thigh-to-shin and lower-leg-to-foot scale, wrist-to-palm and palm-to-finger scale, and natural foreshortening where visible]",
+    "subject_proportions": "[verbatim visibility-clipped clauses from the approved T2I proportions paragraph]",
     "hair": "Medium-length espresso brown dark hair [shot hairstyle, position and visible ends]",
     "gaze": "[where the visible eyes look]",
     "expression": "[visible brow, eye, and mouth shape, including the affected feature, side, direction, and degree of any visible contact effect]"
@@ -35,7 +35,7 @@ Use the following structure as a starting point. Replace all bracketed values us
   "camera": {
     "viewpoint": "[overall shot angle, camera side or end relative to subject and support, height relative to both, aim point and pitch, body depth direction, sightline relative to visible limbs and scene objects, fixed setting cues, and observable frame roll]",
     "lens": "[visible perspective and depth of field, focal length if known]",
-    "framing": "[aspect ratio, overall figure placement and major features relative to the horizontal and vertical thirds lines, with significant crossings and crop edges, fixed setting anchors, subject depth, apparent size relationships, natural scale, headroom, negative space, crop limits, and visible garments]",
+    "framing": "[requested crop or closest conventional source aspect ratio, overall figure placement and major features relative to the horizontal and vertical thirds lines, with significant crossings and crop edges, fixed setting anchors, subject depth, apparent size relationships, natural scale, headroom, negative space, crop limits, and visible garments]",
     "focus": "[the visible area that stays sharp]"
   },
   "style": "Neutral photorealistic photograph."
@@ -50,7 +50,7 @@ Use the following structure as a starting point. Replace all bracketed values us
 {
   "subject": {
     "subject": "One woman",
-    "subject_proportions": "Her head and neck are in scale with her shoulders and torso. Her shins are proportionate to her thighs, and her heel-to-toe lengths are in scale with her lower legs. The raised legs show natural foreshortening.",
+    "subject_proportions": "The head is in proportion to the visible neck and shoulders, and its size is consistent with the scale of the torso. The knee-to-ankle length is in proportion to the thigh, and the heel-to-toe length is in proportion to the lower leg. The nearer limbs show natural foreshortening consistent with the camera angle.",
     "hair": "Medium-length dark espresso-brown waves fall down her back.",
     "gaze": "She looks back into the lens over the shoulder at frame left.",
     "expression": "Her lips form a faint closed-mouth smile."
@@ -70,7 +70,7 @@ Use the following structure as a starting point. Replace all bracketed values us
     "setting": "Burgundy bedding covers the mattress. An open paperback leans against a pillow beside the shoulder at frame left. The oak headboard ends about three-fifths across the frame beside an off-white wall.",
     "support": "The mattress supports her hips, knees, and the visible elbow."
   },
-  "lighting": "Soft daylight from frame left illuminates her face, shirt, and feet.",
+  "lighting": "Soft daylight from frame left illuminates her face, shirt, and feet. Highlights roll off gradually into midtones, shadows retain subtle tonal detail, and cast-shadow edges vary naturally with the size and direction of the light source.",
   "camera": {
     "viewpoint": "The camera sits just above mattress height near the foot-end corner at frame left, aiming diagonally past the nearer shin toward her upper back. Burgundy bedding shows between the raised shins, and the headboard lies behind her shoulders.",
     "framing": "Vertical 3:4 frame. Her head straddles the left vertical thirds line and sits mostly above the upper horizontal thirds line, with her eyes below the headboard rail. The nearer foot lies between the vertical thirds lines and below the upper horizontal thirds line. The higher foot lies right of the right vertical thirds line, with most of it below the upper horizontal thirds line. The nearer forefoot appears slightly narrower than her face at cheek level. The nearer knee meets the bottom edge, and the farther knee is partly cropped at frame right.",
@@ -86,7 +86,7 @@ Use the following structure as a starting point. Replace all bracketed values us
 {
   "subject": {
     "subject": "One woman",
-    "subject_proportions": "Her head and neck are in scale with her shoulders and upper torso. The supporting palm is in scale with the wrist and forearm, and the curled fingers are proportionate to the palm.",
+    "subject_proportions": "The head is in proportion to the visible neck and shoulders. Each palm is in scale with its wrist and forearm.",
     "hair": "Medium-length dark espresso-brown waves fall loose, with the fuller section draped over the shoulder at frame left.",
     "gaze": "Both eyes look off-frame right.",
     "expression": "Her brows stay relaxed. Her closed lip line rises slightly at the mouth corner beside the fist on frame right."
@@ -103,7 +103,7 @@ Use the following structure as a starting point. Replace all bracketed values us
   "environment": {
     "setting": "Dark metal-framed glass stands behind her. A warm pendant glows at frame left and ceiling track lights recede across frame right."
   },
-  "lighting": "Soft frontal light defines the cheek-to-fist contact and the cuff stitching.",
+  "lighting": "Soft frontal light defines the cheek-to-fist contact and the cuff stitching. Highlights roll off gradually into midtones, shadows retain subtle tonal detail, and cast-shadow edges vary naturally with the size and direction of the light source.",
   "camera": {
     "viewpoint": "The camera is close and slightly below her eyes, looking up toward her face. The cheek and supporting fist sit close together in depth, with the glass behind them.",
     "framing": "Vertical 3:4 frame with a narrow margin above her crown. Her face sits mostly between the vertical thirds lines, with her eyes just above the upper horizontal thirds line. The jaw contact sits near the right vertical thirds line between the horizontal thirds lines, the fist extends to its right, and the embroidered sleeve fills the lower-right corner.",

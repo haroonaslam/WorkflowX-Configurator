@@ -6,6 +6,15 @@ WorkflowX is a production toolkit for building, configuring, editing, organizing
 
 WorkflowX provides up to 73 user-facing backend nodes, along with XFlows, XPrompts, XNodes, and canvas controls. Available nodes depend on the installed ComfyUI APIs and feature dependencies.
 
+## What's new in 2.1.21
+
+- **DetailerX** adds optional Kandinsky ImageSR 2.0 and SeedVR2 processors, regional mask controls and signed Highlights / Shadows adjustments. [Configure restoration](docs/detailer_x.md).
+- **Workflow controls** handle expired temporary images at StopX boundaries. Segment RunX and DetailerX reruns route previews to the tab that started the job. [See execution controls](docs/EXECUTION_CONTROLS.md).
+- **Sizes X** calculates dimensions from megapixels and aspect ratio. **RetainX** protects selected regions during latent refinement. NavigatorX synchronizes views by target.
+- **Unified AutoPrompter** updates ID Ex Prompt lighting guidance for natural language and JSON.
+
+After updating, install the revised requirements in the ComfyUI environment, restart ComfyUI and refresh the browser tab.
+
 ## Capabilities
 
 | Area | What WorkflowX adds | Jump to |
@@ -426,6 +435,8 @@ Protect selected regions during latent refinement. Feed the same image to **orig
 Use **Node Settings → Detailers** to duplicate a processor pass or edit detector-to-class mappings. **Highlights / Shadows** has independent signed number fields (−100 to +100). For example, Shadows +25 lifts dark tones and Highlights −20 dims bright tones. Finishing passes can target the whole image, subject, skin, or background. Each regional mask has its own confidence, overlap threshold, grow/shrink, and feather controls in the gear beside **Apply to**. [Regional mask settings](docs/detailer_x.md#regional-mask-settings) [Repeat a processor pass](docs/detailer_x.md#repeat-a-processor-pass) · [Detector mappings](docs/detailer_x.md#detector-mappings)
 
 **Node IDs / category:** `WorkflowX_DetailerX`, `WorkflowX_DetailerXPreview`, `WorkflowX_DetailerXMasks` · `WorkflowX/Image`
+
+To try **Kandinsky ImageSR** or **SeedVR2**, open **Settings → Detailers → Visible processors**, show the processor and enable its row. Both start hidden and disabled. They reuse installed models and download missing files on first use. No separate upscaler nodes are required. Leave the scale at 1× to keep the input dimensions.
 
 DetailerX runs an ordered, draggable chain of upscaling, class-aware SAM detailers, realism processors, and DLSS5. It accepts MODEL, VAE, CLIP, positive/negative CONDITIONING, and IMAGE, then returns `final_image`, structured `processor_images`, and `detailer_masks`. Global SAM is the inherited default; each detailer can use its detector directly or override SAM1, SAM2.1, or SAM3. SAM3 includes BBox-controlled crop isolation for concept guidance inside each detector box. Repeatable custom detailers support detector-free, fully text-guided SAM3 concepts. Connect `processor_images` to DetailerX Preview and `detailer_masks` to DetailerX Masks to inspect cumulative stages and detector, raw SAM, and final masks. The [DetailerX guide](docs/detailer_x.md) covers global prompts, stage reruns, and DLAA reconstruction.
 
