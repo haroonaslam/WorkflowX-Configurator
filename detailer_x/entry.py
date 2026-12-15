@@ -50,24 +50,90 @@ def ancestors(prompt, seeds):
     return found
 
 
-def image_source_changed(previous, current, target):
-    """Detect rewiring and changed leaf image loaders without treating a
-    generation node's post-queue seed update as a request to regenerate it."""
-    old_link = previous.get(target, {}).get("inputs", {}).get("image")
-    new_link = current.get(target, {}).get("inputs", {}).get("image")
-    if old_link != new_link:
-        return True
-    if not link(new_link):
-        # Validation handles genuinely missing required inputs. Keeping two
-        # absent synthetic/test links equivalent also preserves replay helpers.
-        return False
-    old_source = previous.get(new_link[0], {})
-    new_source = current.get(new_link[0], {})
-    # A leaf image provider (Load Image and equivalents) has no linked input.
-    # Its filename/content selector must be current for iterative workflows.
-    if not any(link(value) for value in new_source.get("inputs", {}).values()):
-        return old_source != new_source
-    return False
+def restore_auto_seeds(prompt, previous, workflow, target):
+    """Pin post-queue seed advances on the private rerun prompt only."""
+    widgets = {str(n["id"]): n.get("widgets_values") or []
+               for n in (workflow or {}).get("nodes", []) if isinstance(n, dict) and "id" in n}
+    for key in ancestors(prompt, [target]) - {target}:
+        node = prompt[key]
+        old = previous.get(key)
+        if not old or old.get("class_type") != node.get("class_type"):
+            continue
+        controls = widgets.get(key, [])
+        modes = [v.get("mode") if isinstance(v, dict) else v for v in controls]
+        # Legacy API prompts lack the control_after_generate widget.
+        if key in widgets and not any(v in ("increment", "decrement", "randomize", "random") for v in modes):
+            continue
+        inputs = node.get("inputs", {})
+        for name in ("seed", "noise_seed"):
+            prior = old.get("inputs", {}).get(name)
+            if type(prior) is int and type(inputs.get(name)) is int:
+                inputs[name] = prior
+
+
+def connected_inputs(data, target, owner):
+    prompt = data["prompt"]
+    with LOCK:
+        session = SESSIONS.get(data.get("token"))
+        if session and session["owner"] == owner and session["node"] == target:
+            workflow = data.get("extra_data", {}).get("extra_pnginfo", {}).get("workflow")
+            restore_auto_seeds(prompt, session["prompt"], workflow, target)
+    return prompt
+
+
+def image_signature(prompt, target):
+    """Use Comfy's dependency traversal for just the image socket.
+
+    Keep link identities (including output slots) even when two different
+    loaders have equivalent native cache keys. Never execute a generator or
+    run arbitrary IS_CHANGED hooks on the HTTP thread.
+    """
+    source = prompt.get(target, {}).get("inputs", {}).get("image")
+    if not link(source):
+        return None
+    try:
+        from comfy_execution.caching import CacheKeySetInputSignature, to_hashable
+        from comfy_execution.graph import DynamicPrompt
+        dyn = DynamicPrompt(prompt)
+        keys = CacheKeySetInputSignature(dyn, [], None)
+        parents, _ = keys.get_ordered_ancestry(dyn, source[0])
+        branch = [source[0], *parents]
+    except (ImportError, AttributeError, TypeError, KeyError, RecursionError):
+        # Older ComfyUI builds and partially disconnected graphs.
+        branch = sorted(ancestors(prompt, [source[0]]))
+        to_hashable = lambda data: json.dumps(data, sort_keys=True)
+    signature = [source]
+    for key in branch:
+        node = prompt.get(key, {})
+        kind = node.get("class_type")
+        inputs = dict(node.get("inputs", {}))
+        stamp = None
+        if kind in ("LoadImage", "LoadImageMask", "WorkflowX_LoadImageX", "WorkflowX_LoadImageXAdv"):
+            filename = inputs.get("image")
+            if isinstance(filename, str) and filename:
+                try:
+                    import folder_paths
+                    import os
+                    info = os.stat(folder_paths.get_annotated_filepath(filename))
+                    stamp = (info.st_size, info.st_mtime_ns, info.st_ino)
+                except (ImportError, AttributeError, OSError, ValueError):
+                    pass
+        signature.append((key, kind, inputs, stamp))
+    return to_hashable(signature)
+
+
+def image_source_changed(previous, current, target, *, workflow=None, signature=None):
+    if signature is None:
+        signature = image_signature(previous, target)
+    current = copy.deepcopy(current)
+    restore_auto_seeds(current, previous, workflow, target)
+    return signature != image_signature(current, target)
+
+
+def retained_input_changed(s, data):
+    workflow = data.get("extra_data", {}).get("extra_pnginfo", {}).get("workflow")
+    return image_source_changed(s["prompt"], data["prompt"], str(data["target"]),
+                                workflow=workflow, signature=s.get("input_signature"))
 
 
 def connected_graph(prompt, target, settings, owner=None):
@@ -139,6 +205,8 @@ def retain(s, key, value, boundary=False):
         if total+additional>LIMIT:
             raise ValueError('DetailerX retained inputs exceed the shared 2 GiB limit. Reduce the batch or finish other paused jobs.')
         target[key]=snapshot(value)
+        if not boundary and key == "inputs":
+            s["input_signature"] = image_signature(s["prompt"], s["node"])
 
 
 def prune():
@@ -533,7 +601,7 @@ def register(server):
                 s = get_session(data["token"], data["owner"])
                 if not view(s)["can_rerun"]:
                     raise ValueError("Wait for the current workflow to finish before rerunning.")
-                if image_source_changed(s["prompt"], data["prompt"], str(data["target"])):
+                if retained_input_changed(s, data):
                     return web.json_response(dict(error="Connected upstream inputs changed; evaluating the current branch.", code="upstream_changed"), status=409)
                 previous = s["state"]
                 job = str(uuid.uuid4())
@@ -582,6 +650,8 @@ def register(server):
                 allowed=availability["can_refine_original"] if source=="original" else availability["can_refine_output"]
                 if not allowed:
                     raise ValueError("Retained source unavailable or DetailerX is busy. Complete an ordinary run first.")
+                if source == "original" and retained_input_changed(s, data):
+                    return web.json_response(dict(error="Connected image changed.", code="upstream_changed"), status=409)
                 previous = s["state"]
                 job = str(uuid.uuid4())
                 graph = selective_graph(s,data["prompt"],str(data["target"]),effective,job,stage,source,mask_mode)
@@ -623,7 +693,7 @@ def register(server):
             if stage not in effective["order"]:
                 raise ValueError(f"Processor is no longer available: {stage}")
             job=str(uuid.uuid4())
-            graph=connected_graph(data["prompt"],target,effective,owner)
+            graph=connected_graph(connected_inputs(data, target, owner),target,effective,owner)
             payload=dict(prompt=graph,prompt_id=job)
             prepare_prompt(payload)
             graph=payload["prompt"]
@@ -665,7 +735,7 @@ def register(server):
             if not 1 <= len(owner) <= 200:
                 raise ValueError("Invalid owner")
             job = str(uuid.uuid4())
-            graph = connected_graph(data["prompt"], target, data["settings"], owner)
+            graph = connected_graph(connected_inputs(data, target, owner), target, data["settings"], owner)
             payload = dict(prompt=graph, prompt_id=job)
             prepare_prompt(payload)
             graph = payload["prompt"]

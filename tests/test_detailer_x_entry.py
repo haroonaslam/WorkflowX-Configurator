@@ -263,6 +263,55 @@ def test_image_source_change_detects_rewire_and_leaf_loader_edit_not_generator_s
     assert not entry.image_source_changed(generated, reseeded, 'dx')
 
 
+def test_retained_quick_toggle_tracks_only_selected_image(monkeypatch, tmp_path):
+    import folder_paths
+    path = tmp_path / "stage1.png"
+    path.write_bytes(b"first")
+    monkeypatch.setattr(folder_paths, "get_annotated_filepath", lambda name: str(tmp_path / name), raising=False)
+    prompt = {
+        "dx": {"inputs": {"image": ["207", 0]}},
+        "207": {"class_type": "WorkflowXToggleXController", "inputs": {"choices.input0": ["190", 0]}},
+        "190": {"class_type": "WorkflowX_LoadImageXAdv", "inputs": {"image": path.name}},
+        "206": {"class_type": "WorkflowX_LoadImageXAdv", "inputs": {"image": "stage2.png"}},
+    }
+    retained = session(False)
+    retained["prompt"] = copy.deepcopy(prompt)
+    entry.retain(retained, "inputs", {"image": torch.ones(1, 2, 2, 3)})
+    data = dict(prompt=prompt, target="dx")
+    prompt["206"]["inputs"]["image"] = "unselected.png"
+    assert not entry.retained_input_changed(retained, data)
+    prompt["207"]["inputs"] = {"choices.input1": ["206", 0]}
+    assert entry.retained_input_changed(retained, data)
+    prompt["207"]["inputs"] = {"choices.input0": ["190", 0]}
+    assert not entry.retained_input_changed(retained, data)
+    path.write_bytes(b"replacement")
+    assert entry.retained_input_changed(retained, data)
+
+
+def test_rerun_pins_automatic_seed_but_tracks_manual_edits_and_links():
+    retained = session(False)
+    retained["prompt"] = {
+        "dx": {"inputs": {"image": ["decode", 0]}},
+        "decode": {"class_type": "VAEDecode", "inputs": {"samples": ["sampler", 0]}},
+        "sampler": {"class_type": "KSampler", "inputs": {"seed": 4, "steps": 8}},
+    }
+    widget = {"id": "sampler", "widgets_values": [5, "increment"]}
+    data = dict(prompt=copy.deepcopy(retained["prompt"]), target="dx", token=retained["token"],
+                extra_data={"extra_pnginfo": {"workflow": {"nodes": [widget]}}})
+    inputs = data["prompt"]["sampler"]["inputs"]
+    inputs["seed"] = 5
+    assert not entry.retained_input_changed(retained, data)
+    inputs["steps"] = 9
+    assert entry.retained_input_changed(retained, data)
+    assert entry.connected_inputs(copy.deepcopy(data), "dx", "owner")["sampler"]["inputs"] == {"seed": 4, "steps": 9}
+    inputs["steps"] = 8
+    widget["widgets_values"][1] = "fixed"
+    assert entry.retained_input_changed(retained, data)
+    widget["widgets_values"][1] = "increment"
+    inputs["seed"] = ["other", 0]
+    assert entry.retained_input_changed(retained, data)
+
+
 def test_connected_rerun_route_queues_pruned_branch(monkeypatch):
     from aiohttp import web
     import execution
@@ -349,6 +398,13 @@ def test_selective_route_queues_single_processor_replay_with_downstream(monkeypa
     async def json_data():return data
     request=SimpleNamespace(headers={'Origin':'http://localhost:8188'},host='localhost:8188',json=json_data)
     async def exercise():
+        # The original follows the new source, while latest output stays pinned.
+        prompt["dx"]["inputs"]["image"] = ["new_source", 0]
+        data["source"] = "original"
+        changed = await handler(request)
+        assert changed.status == 409 and json.loads(changed.text)["code"] == "upstream_changed"
+        assert not queued
+        data["source"] = "output"
         response=await handler(request)
         assert response.status==200 and len(queued)==1
         graph=queued[0][2]

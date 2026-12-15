@@ -257,11 +257,11 @@ async function submitRerun(route,options){
   return {response,data};
 }
 async function connectedRerun(node,graph,target){
-  const {response,data}=await submitRerun("/workflowx_configurator/detailer_x/connected_rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),target,prompt:graph.output,settings:serialize(node._dx.state),client_id:api.clientId,extra_data:rerunExtraData(graph.workflow)})});
+  const {response,data}=await submitRerun("/workflowx_configurator/detailer_x/connected_rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),token:node._dx.entry?.token,target,prompt:graph.output,settings:serialize(node._dx.state),client_id:api.clientId,extra_data:rerunExtraData(graph.workflow)})});
   if(!response.ok)throw new Error(data.error||"Unable to queue the connected DetailerX branch");return data;
 }
 async function connectedSelectiveRun(node,graph,target,stageName){
-  const {response,data}=await submitRerun("/workflowx_configurator/detailer_x/connected_selective_rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),target,prompt:graph.output,settings:serialize(node._dx.state),stage:stageName,client_id:api.clientId,extra_data:rerunExtraData(graph.workflow)})});
+  const {response,data}=await submitRerun("/workflowx_configurator/detailer_x/connected_selective_rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),token:node._dx.entry?.token,target,prompt:graph.output,settings:serialize(node._dx.state),stage:stageName,client_id:api.clientId,extra_data:rerunExtraData(graph.workflow)})});
   if(!response.ok)throw new Error(data.error||"Unable to queue connected selective refinement");return data;
 }
 function updateRefineButtons(node){
@@ -289,6 +289,12 @@ async function selectiveRun(node,stageName,source,maskMode){
       return;
     }
     const {response,data}=await submitRerun("/workflowx_configurator/detailer_x/selective_rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),token:x.entry.token,target,prompt:graph.output,settings:serialize(x.state),stage:stageName,source,mask_mode:maskMode,client_id:api.clientId,extra_data:rerunExtraData(graph.workflow)})});
+    if(source==="original"&&response.status===409&&data.code==="upstream_changed"){
+      const queued=await connectedSelectiveRun(node,graph,target,stageName);
+      x.entry={...x.entry,...queued,state:"queued",can_rerun:false,can_refine_original:false,can_refine_output:false,queue_mode:"connected_selective"};
+      x.message="Input changed. Refining the current image with a fresh mask.";
+      return;
+    }
     if(!response.ok)throw new Error(data.error||"Unable to queue selective refinement");
     x.entry={...x.entry,state:"queued",can_rerun:false,can_refine_original:false,can_refine_output:false,queue_mode:"selective"};
     x.message=`Queued selective refinement · ${labelFor(x.state,stageName)} · ${source==="original"?"original input":maskMode==="reuse"?"latest output · reuse mask":"latest output · remask"}`;
