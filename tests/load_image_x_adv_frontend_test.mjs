@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   DEFAULT_ADV_STATE,
+  closestInputRatio,
   clearCropForImageChange,
   computeOutputDimensions,
   cropSnapVisible,
@@ -21,7 +22,7 @@ test("Direct mode survives image-change normalization and uses a versioned state
   assert.equal(changed.crop_rect,null);
   assert.equal(normalizeAdvState(JSON.stringify(changed)).load_mode,"direct");
   const source=fs.readFileSync(new URL('../web/js/load_image_x_adv.js',import.meta.url),'utf8');
-  assert.match(source,/load_image_x_adv_helpers\.mjs\?v=from-node-1/);
+  assert.match(source,/load_image_x_adv_helpers\.mjs\?v=input-ratio-1/);
   assert.match(source,/stateWidget\.serializeValue = \(\) => JSON\.stringify\(ui\.state\)/);
 });
 
@@ -217,4 +218,13 @@ test("advanced UI is user-resizable and reflows narrow control grids", () => {
 test("advanced extension is auto-discovered without a duplicate side-effect import", () => {
   const browserSource = fs.readFileSync(new URL("../web/js/load_image_x.js", import.meta.url), "utf8");
   assert.doesNotMatch(browserSource, /import\s+["']\.\/load_image_x_adv\.js/);
+});
+
+test("input ratios use the nearest standard in either orientation", () => {
+  for (const [width, height, label] of [
+    [1440, 1920, "3:4"], [1760, 2368, "3:4"], [1920, 1440, "4:3"],
+    [1080, 1920, "9:16"], [1920, 1080, "16:9"], [1024, 1024, "1:1"],
+    [2100, 900, "21:9"], [900, 2100, "9:21"], [500, 700, "5:7"],
+    [0, 100, ""], [undefined, undefined, ""],
+  ]) assert.equal(closestInputRatio(width, height), label);
 });

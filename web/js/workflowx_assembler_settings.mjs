@@ -124,7 +124,7 @@ export function openAssemblerSettings(node, canvas, rows) {
   // Workflow properties may be reactive proxies. Copy the plain settings and each row independently.
   const draft = { preset: "minimax", ...saved };
   const nodes = graphNodes(node.graph).filter((candidate) => candidate !== node);
-  const selected = new Map((saved?.bindings ?? []).map((binding) => [binding.section, { ...binding }]));
+  const selected = (saved?.bindings ?? []).map((binding) => ({ ...binding }));
   const rules = (saved?.sectionRules ?? []).map((rule) => ({ ...rule }));
   const autoAdd = (saved?.autoAdd ?? []).map((entry) => ({ ...entry }));
   const expanders = (saved?.expanders ?? []).map((entry) => ({ ...entry }));
@@ -173,7 +173,7 @@ export function openAssemblerSettings(node, canvas, rows) {
   const controls = document.createElement("div");
   controls.className = "workflowx-assembler-fields";
   routing.append(controls);
-  const bindings = panelSection("Section bindings", "Choose which sections refer to images. A mute target lets the section and image share one switch.");
+  const bindings = panelSection("Section bindings", "Add a reference for each image. The section switch controls all its linked images. You can reuse each token anywhere in the prompt.");
   const bindingList = document.createElement("div");
   bindings.append(bindingList);
   references.append(routing, bindings);
@@ -306,7 +306,7 @@ export function openAssemblerSettings(node, canvas, rows) {
     preset.onchange = () => { draft.preset = preset.value; render(); };
     receiver.onchange = () => {
       if (draft.receiver !== receiver.value) {
-        for (const binding of selected.values()) delete binding.socket;
+        for (const binding of selected) delete binding.socket;
       }
       draft.receiver = receiver.value;
       render();
@@ -322,69 +322,72 @@ export function openAssemblerSettings(node, canvas, rows) {
     const refNode = findNode(nodes, draft.receiver);
     const refSockets = imageSockets(refNode, draft.preset);
     const muteTargets = nodes.filter((item) => item !== refNode && String(item.id) !== draft.destination);
-    if (!rows.length && !selected.size) {
+    if (!rows.length && !selected.length) {
       const message = document.createElement("p");
       message.textContent = "Connect a prompt section to add its reference binding.";
       bindingList.append(message);
     }
     const availableRows = [...rows];
-    for (const section of selected.keys()) {
+    for (const section of new Set(selected.map(({ section }) => section))) {
       if (!rows.some(({ name }) => name === section)) availableRows.push({ name: section, title: "Disconnected section" });
     }
     for (const row of availableRows) {
       const section = document.createElement("fieldset");
       const legend = document.createElement("legend");
       legend.textContent = `${row.title} · ${row.name}`;
-      const binding = selected.get(row.name);
-      const enabled = document.createElement("input");
-      enabled.type = "checkbox";
-      enabled.checked = Boolean(binding);
-      field(section, "Bind a role token", enabled, "Replace this role token in the finished prompt. If you select a mute target, this section follows that node’s mute state.");
-      enabled.onchange = () => {
-        if (enabled.checked) selected.set(row.name, { section: row.name });
-        else selected.delete(row.name);
-        render();
-      };
-      section.prepend(legend);
+      section.append(legend);
       bindingList.append(section);
-      if (!binding) continue;
-
-      const role = textInput(binding.token, "<BODY_REF>");
-      const description = textInput(binding.description, "body reference sheet");
-      const image = select(refSockets.map((name) => [name, name]), binding.socket, "None · text binding");
-      image.disabled = !refSockets.length;
-      const target = select(muteTargets.map((item) => [String(item.id), nodeLabel(item)]), binding.target, "None · section switch only");
-      const required = document.createElement("input");
-      required.type = "checkbox";
-      required.checked = Boolean(binding.required);
-      const fields = document.createElement("div");
-      fields.className = "workflowx-assembler-fields";
-      field(fields, "Role token", role, "Enter the exact case-sensitive placeholder used in your prompt.", "<BODY_REF>");
-      field(fields, "Image socket", image, "Select the socket receiving this image. Required for numbered references.", "images.image_4 for the body sheet");
-      field(fields, "Mute target", target, "Select the upstream node that controls this image branch. Required with an image socket.", "body resize node feeding images.image_4");
-      field(fields, "Role description", description, "Used by wording presets that contain {role}. Leave blank to derive it from the role token.", "the front, side, and rear body sheet");
-      field(fields, "Required edit base", required, "Queue only when this image is enabled and is the first active reference.");
-      role.oninput = () => { binding.token = role.value.trim(); };
-      description.oninput = () => { binding.description = description.value; };
-      target.onchange = () => { binding.target = target.value; };
-      required.onchange = () => { binding.required = required.checked; };
-      image.onchange = () => {
-        binding.socket = image.value;
-        const index = refNode?.inputs.findIndex(({ name }) => name === image.value) ?? -1;
-        const link = index < 0 ? null : refNode.getInputLink?.(index);
-        const source = link && findNode(muteTargets, String(link.origin_id));
-        if (!binding.target && source) {
-          binding.target = String(source.id);
-          target.value = binding.target;
-        }
-      };
-      section.append(fields);
+      for (const binding of selected.filter((item) => item.section === row.name)) {
+        const role = textInput(binding.token, "<BODY_REF>");
+        const description = textInput(binding.description, "body reference sheet");
+        const image = select(refSockets.map((name) => [name, name]), binding.socket, "None · text binding");
+        image.disabled = !refSockets.length;
+        const target = select(muteTargets.map((item) => [String(item.id), nodeLabel(item)]), binding.target, "None · section switch only");
+        const required = document.createElement("input");
+        required.type = "checkbox";
+        required.checked = Boolean(binding.required);
+        const fields = document.createElement("div");
+        fields.className = "workflowx-assembler-fields";
+        field(fields, "Role token", role, "Enter the exact case-sensitive placeholder used in your prompt.", "<BODY_REF>");
+        field(fields, "Image socket", image, "Select the socket receiving this image. Required for numbered references.", "images.image_4 for the body sheet");
+        field(fields, "Mute target", target, "Select the upstream node that controls this image branch. Required with an image socket.", "body resize node feeding images.image_4");
+        field(fields, "Role description", description, "Used by wording presets that contain {role}. Leave blank to derive it from the role token.", "the front, side, and rear body sheet");
+        field(fields, "Required edit base", required, "Queue only when this image is enabled and is the first active reference.");
+        role.oninput = () => { binding.token = role.value.trim(); };
+        description.oninput = () => { binding.description = description.value; };
+        target.onchange = () => { binding.target = target.value; };
+        required.onchange = () => { binding.required = required.checked; };
+        image.onchange = () => {
+          binding.socket = image.value;
+          const index = refNode?.inputs.findIndex(({ name }) => name === image.value) ?? -1;
+          const link = index < 0 ? null : refNode.getInputLink?.(index);
+          const source = link && findNode(muteTargets, String(link.origin_id));
+          if (!binding.target && source) {
+            binding.target = String(source.id);
+            target.value = binding.target;
+          }
+        };
+        fields.classList.add("workflowx-assembler-reference");
+        fields.append(button("Remove reference", () => {
+          selected.splice(selected.indexOf(binding), 1);
+          render();
+        }));
+        section.append(fields);
+      }
+      if (rows.includes(row)) {
+        section.append(button("+ Add reference", () => {
+          selected.push({ section: row.name });
+          render();
+          const added = bindingList.children[availableRows.indexOf(row)];
+          added.querySelector(".workflowx-assembler-reference:last-of-type input")?.focus();
+        }));
+      }
     }
   }
 
   form.onsubmit = (event) => {
     event.preventDefault();
-    const bindings = [...selected.values()];
+    const bindings = selected;
     const refSockets = imageSockets(findNode(nodes, draft.receiver), draft.preset);
     const destinationSockets = promptInputs(findNode(nodes, draft.destination));
     const sectionNames = new Set(rows.map(({ name }) => name));

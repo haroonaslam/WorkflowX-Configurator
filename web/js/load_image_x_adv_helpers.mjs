@@ -1,3 +1,29 @@
+export const RATIO_OPTIONS = [
+  ["1:1", 1, 1], ["16:9", 16, 9], ["9:16", 9, 16], ["2:1", 2, 1],
+  ["3:2", 3, 2], ["2:3", 2, 3], ["4:3", 4, 3], ["3:4", 3, 4],
+  ["4:5", 4, 5], ["21:9", 21, 9], ["5:4", 5, 4], ["custom", null, null],
+];
+
+// Include the additional SizesX preset and mirror every ratio for portrait inputs.
+const standardRatios = [...RATIO_OPTIONS, ["5:7", 5, 7]]
+  .filter(([, w, h]) => w && h)
+  .map(([, w, h]) => [Math.min(w, h), Math.max(w, h)]);
+
+export function closestInputRatio(width, height) {
+  if (!(width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height))) return "";
+  const ratio = Math.min(width, height) / Math.max(width, height);
+  let best = Infinity;
+  let label = "";
+  for (const [short, long] of standardRatios) {
+    const distance = Math.abs(Math.log(ratio * long / short));
+    if (distance < best) {
+      best = distance;
+      label = width > height ? long + ":" + short : short + ":" + long;
+    }
+  }
+  return label;
+}
+
 export const DEFAULT_ADV_STATE = Object.freeze({
   version: 1,
   load_mode: "normal",

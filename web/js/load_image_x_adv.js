@@ -3,13 +3,15 @@ import { openLoadImageXPicker, installLoadImageXBrowserCSS } from "./load_image_
 import { viewURL } from "./load_image_x_helpers.mjs";
 import {
   DEFAULT_ADV_STATE,
+  RATIO_OPTIONS,
+  closestInputRatio,
   clearCropForImageChange,
   computeOutputDimensions,
   normalizeAdvState,
   normalizedRect,
   pixelRectFromState,
   snapCropRect,
-} from "./load_image_x_adv_helpers.mjs?v=from-node-1";
+} from "./load_image_x_adv_helpers.mjs?v=input-ratio-1";
 
 const SOURCE_NODE = "WorkflowX_ImageXSource";
 const SOURCE_ROUTE = "/workflowx_configurator/load_image_x/source";
@@ -25,11 +27,6 @@ const MODE_OPTIONS = [
 const RESAMPLE_OPTIONS = [
   ["auto", "Auto"], ["nearest", "Nearest"], ["bilinear", "Bilinear"],
   ["bicubic", "Bicubic"], ["lanczos", "Lanczos"],
-];
-const RATIO_OPTIONS = [
-  ["1:1", 1, 1], ["16:9", 16, 9], ["9:16", 9, 16], ["2:1", 2, 1],
-  ["3:2", 3, 2], ["2:3", 2, 3], ["4:3", 4, 3], ["3:4", 3, 4],
-  ["4:5", 4, 5], ["21:9", 21, 9], ["5:4", 5, 4], ["custom", null, null],
 ];
 const ANCHORS = [
   "top-left", "top", "top-right", "left", "center", "right",
@@ -148,10 +145,13 @@ function installCSS() {
       border:0; border-radius:0; padding:0; cursor:nwse-resize; touch-action:none;
       background:linear-gradient(135deg,transparent 48%,#59606b 49% 57%,transparent 58% 66%,#7a8390 67% 75%,transparent 76%); }
     .workflowx-lixa-resize-handle:hover { background:linear-gradient(135deg,transparent 48%,var(--lixa-accent) 49% 57%,transparent 58% 66%,var(--lixa-accent) 67% 75%,transparent 76%); }
-    .workflowx-lixa-port-card { position:absolute; left:12px; top:38px; right:142px; height:88px; z-index:5;
-      pointer-events:none; display:flex; align-items:center; justify-content:center; gap:11px; border:1px solid #434a55;
+    .workflowx-lixa-port-card { --lixa-accent:${ACCENT}; position:absolute; left:12px; top:38px; right:142px; height:88px; z-index:5;
+      pointer-events:none; display:flex; align-items:center; justify-content:center; flex-wrap:wrap; align-content:center; gap:4px 10px; border:1px solid #434a55;
       border-radius:5px; background:#25282d; box-shadow:inset 0 1px rgba(255,255,255,.025); color:#d9dce2; }
     .workflowx-lixa-port-card-label { color:#969da7; font-size:9px; text-transform:uppercase; }
+    .workflowx-lixa-port-card-size, .workflowx-lixa-port-card-ratio { flex:0 0 100%; text-align:center; line-height:17px; }
+    .workflowx-lixa-port-card-ratio { color:#c0caf5; font:600 13px/15px sans-serif; }
+    .workflowx-lixa-port-card-ratio:empty { display:none; }
     .workflowx-lixa-port-card-size { color:var(--lixa-accent); font-weight:700; font-size:15px; }
     .workflowx-lixa-port-card-shape { display:block; border:1px solid var(--lixa-accent); background:rgba(122,162,247,.12); border-radius:2px; }
     @container (max-width:430px) {
@@ -421,6 +421,7 @@ function createAdvancedUI(node, imageWidget, stateWidget, uploadWidget) {
     if (!card) return;
     const size = card.querySelector(".workflowx-lixa-port-card-size");
     const shape = card.querySelector(".workflowx-lixa-port-card-shape");
+    card.querySelector(".workflowx-lixa-port-card-ratio").textContent = ui.inputRatio || "";
     const { width, height } = ui.output;
     size.textContent = width && height ? `${width} x ${height}` : "- x -";
     const ratio = width && height ? width / height : 1;
@@ -443,7 +444,9 @@ function createAdvancedUI(node, imageWidget, stateWidget, uploadWidget) {
     shape.className = "workflowx-lixa-port-card-shape";
     const size = document.createElement("span");
     size.className = "workflowx-lixa-port-card-size";
-    card.append(label, shape, size);
+    const ratioLabel = document.createElement("span");
+    ratioLabel.className = "workflowx-lixa-port-card-ratio";
+    card.append(label, shape, size, ratioLabel);
     updateCardElement(card);
     return card;
   }
@@ -460,6 +463,7 @@ function createAdvancedUI(node, imageWidget, stateWidget, uploadWidget) {
   function updateOutput() {
     if (!ui.source) ui.output = { width: 0, height: 0 };
     else ui.output = computeOutputDimensions(ui.source.naturalWidth, ui.source.naturalHeight, ui.state);
+    ui.inputRatio = closestInputRatio(ui.source?.naturalWidth, ui.source?.naturalHeight);
     updateCardElement(ui.portalCard);
     node._workflowxLixaOutput = ui.output;
     node.setDirtyCanvas?.(true, true);
@@ -1292,7 +1296,12 @@ function installCanvasBehavior(node, ui) {
     context.fillStyle = ACCENT;
     context.font = "bold 15px sans-serif";
     context.textAlign = "center";
-    context.fillText(label, x + width / 2, y + 58);
+    context.fillText(label, x + width / 2, y + (ui.inputRatio ? 51 : 58), width - 8);
+    if (ui.inputRatio) {
+      context.fillStyle = "#c0caf5";
+      context.font = "600 13px sans-serif";
+      context.fillText(ui.inputRatio, x + width / 2, y + 72);
+    }
     context.restore();
     return result;
   };

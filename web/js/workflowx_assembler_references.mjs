@@ -56,8 +56,8 @@ export function bindAssemblerReferences(result, inventory, { targetId } = {}) {
     if (entry?.class_type !== ADVANCED_ASSEMBLER) continue;
     const settings = node.properties?.[REFERENCE_SETTINGS];
     if (settings?.sectionRules?.length) entry.inputs.section_rules = JSON.stringify(settings.sectionRules);
-    if (settings?.autoAdd?.length || settings?.expanders?.length) {
-      entry.inputs.text_options = JSON.stringify({ autoAdd: settings.autoAdd, expanders: settings.expanders });
+    if (settings?.order?.length || settings?.autoAdd?.length || settings?.expanders?.length) {
+      entry.inputs.text_options = JSON.stringify({ autoAdd: settings.autoAdd, expanders: settings.expanders, order: settings.order });
     }
     const bindings = settings?.bindings ?? [];
     if (!bindings.length) continue;
@@ -84,7 +84,7 @@ export function bindAssemblerReferences(result, inventory, { targetId } = {}) {
     }
 
     const sockets = receiver ? imageSockets(records.get(receiverId)?.node, settings.preset) : [];
-    const claimedSections = new Set();
+    const activeSections = new Map();
     const claimedSockets = new Set();
     const claimedRoles = new Set();
     const disabled = new Set(JSON.parse(entry.inputs.disabled_slots || "[]"));
@@ -92,8 +92,8 @@ export function bindAssemblerReferences(result, inventory, { targetId } = {}) {
     for (const binding of bindings) {
       const { section, socket, token, target } = binding;
       if (!validRoleToken(token) || claimedRoles.has(token)) fail(`Invalid or repeated role token ${token}.`);
-      if (claimedSections.has(section) || !Object.hasOwn(entry.inputs, "prompts." + section)) {
-        fail(`Select a unique connected prompt section for ${token}.`);
+      if (!Object.hasOwn(entry.inputs, "prompts." + section)) {
+        fail(`Select a connected prompt section for ${token}.`);
       }
       if ((numbered || binding.required) && !socket) fail(`Select an image socket for ${token}.`);
       if (socket && (claimedSockets.has(socket) || !sockets.includes(socket))) fail(`Select a unique image socket for ${token}.`);
@@ -102,7 +102,6 @@ export function bindAssemblerReferences(result, inventory, { targetId } = {}) {
         fail(`Select an upstream mute target for ${token}.`);
       }
       claimedRoles.add(token);
-      claimedSections.add(section);
       if (socket) claimedSockets.add(socket);
       const muted = targetRecord ? targetRecord.node.mode === 2 : disabled.has(section);
       if (muted && binding.required) fail(`The required edit base ${token} is muted.`);
@@ -111,15 +110,19 @@ export function bindAssemblerReferences(result, inventory, { targetId } = {}) {
         const attached = isLink(receiver.inputs[socket]);
         if (muted && attached) fail(`${token} is muted but ${socket} is still connected. Check the mute target.`);
       }
-      if (muted) disabled.add(section);
-      else disabled.delete(section);
+      if (targetRecord) activeSections.set(section, activeSections.get(section) || !muted);
       states.push({ binding, muted });
+    }
+    for (const [section, active] of activeSections) {
+      if (active) disabled.delete(section);
+      else disabled.add(section);
     }
 
     const order = sockets.filter((name) => isLink(receiver.inputs[name]));
     const roles = Object.create(null);
     const debug = [];
-    for (const { binding, muted } of states) {
+    for (const { binding, muted: targetMuted } of states) {
+      const muted = binding.target ? targetMuted : disabled.has(binding.section);
       const index = order.indexOf(binding.socket) + 1;
       if (binding.required && index !== 1) fail(`Required edit base ${binding.token} must be the first active reference.`);
       const role = binding.description?.trim() || describeRole(binding.token);

@@ -9,35 +9,43 @@ const PROMPT_NAME = /^prompts\.(prompt_\d+)$/;
 
 function promptRows(node) {
   const disabled = new Set(node.properties[DISABLED_LINKS] ?? []);
-  const bindings = new Map((node.properties[REFERENCE_SETTINGS]?.bindings ?? []).map((binding) => [binding.section, binding]));
-  return node.inputs.flatMap((input, slot) => {
+  const settings = node.properties[REFERENCE_SETTINGS];
+  const order = new Map(settings?.order?.map((name, index) => [name, index]));
+  const rows = node.inputs.flatMap((input, slot) => {
     const match = PROMPT_NAME.exec(input.name);
     if (!match || input.link == null) return [];
     const link = String(input.link);
-    const binding = bindings.get(match[1]);
-    const target = binding && (node.graph?.getNodeById(binding.target)
-      ?? node.graph?.nodes?.find((candidate) => String(candidate.id) === binding.target));
+    const bindings = settings?.bindings?.filter((binding) => binding.section === match[1]) ?? [];
+    const targets = new Map();
+    for (const { target } of bindings) {
+      if (target) targets.set(target, node.graph?.getNodeById(target)
+        ?? node.graph?.nodes?.find((candidate) => String(candidate.id) === target));
+    }
     const connection = node.getInputLink(slot);
     const source = connection && node.graph?.getNodeById(connection.origin_id);
     const port = !source && connection ? node.graph?.inputs?.[connection.origin_slot] : null;
     const title = source?.title || source?.constructor?.title || port?.label || port?.name || "Connected input";
-    const checked = binding?.target ? Boolean(target && target.mode !== 2) : !disabled.has(link);
-    return [{ name: match[1], slot, link, checked, binding, target, title }];
+    const linked = [...targets.values()];
+    const checked = linked.length ? linked.some((target) => target && target.mode !== 2) : !disabled.has(link);
+    const locked = linked.some((target) => !target) || (checked && bindings.some((binding) => binding.required));
+    return [{ name: match[1], link, checked, locked, bindings, targets, title }];
   });
+  const rank = (row) => order.get(row.name) ?? order.size;
+  return rows.sort((a, b) => rank(a) - rank(b));
 }
 
 function storeToggle(node, name, checked) {
   const rows = promptRows(node);
   const row = rows.find((entry) => entry.name === name);
-  if (!node.graph || !row || row.checked === checked) return;
-  if (row.binding?.target) {
-    if (row.target && (checked || !row.binding.required)) {
-      changeAssemblerGraph(node, app.canvas, () => {
-        const mode = checked ? 0 : 2;
-        if (row.target.changeMode) row.target.changeMode(mode);
-        else row.target.mode = mode;
-      });
-    }
+  if (!node.graph || !row || row.locked || row.checked === checked) return;
+  if (row.targets.size) {
+    changeAssemblerGraph(node, app.canvas, () => {
+      const mode = checked ? 0 : 2;
+      for (const target of row.targets.values()) {
+        if (target.changeMode) target.changeMode(mode);
+        else target.mode = mode;
+      }
+    });
     return;
   }
   const graph = node.graph.rootGraph ?? node.graph;
@@ -62,6 +70,15 @@ function installStyles() {
   style.textContent = `
     .workflowx-assembler-switches { box-sizing:border-box; contain:size; height:100%; min-height:32px;
       overflow:auto; padding:2px 5px; color:var(--input-text, #ddd); font:12px sans-serif; }
+    .workflowx-assembler-row { display:flex; align-items:center; gap:4px; }
+    .workflowx-assembler-row label { flex:1; min-width:0; }
+    .workflowx-assembler-grip { flex:none; cursor:grab; touch-action:none; background:none; color:inherit;
+      font:18px/1 sans-serif; border:0; padding:3px 5px; opacity:.7; }
+    .workflowx-assembler-grip:hover { opacity:1; }
+    .workflowx-assembler-row.moving { background:#3976bb55; }
+    .workflowx-assembler-row.moving button { cursor:grabbing; }
+    .workflowx-assembler-reference { border-top:1px solid #484e58; padding:10px 0; }
+    .workflowx-assembler-reference > button { justify-self:end; align-self:start; }
     .workflowx-assembler-switches label { display:flex; align-items:center; justify-content:space-between;
       gap:5px; min-height:27px; }
     .workflowx-assembler-switches label span { min-width:0; overflow:hidden; text-overflow:ellipsis;
@@ -152,7 +169,7 @@ function attachPromptSwitches(node, advanced) {
     settings.type = "button";
     settings.className = "workflowx-assembler-settings-button";
     settings.textContent = "Reference Settings";
-    settings.title = "Configure image roles, find and replace pairs, and section aliases such as {{section:face}}.";
+    settings.title = "Add image references, prefixes and text replacements. Drag the handles below to change the prompt order.";
     settings.addEventListener("click", () => openAssemblerSettings(node, app.canvas, promptRows(node)));
     list.append(settings);
   }
@@ -172,20 +189,86 @@ function attachPromptSwitches(node, advanced) {
   node.setSize(node.computeSize());
 
   const labels = new Map();
+  let moving = null;
+  function saveOrder() {
+    const order = Array.from(switchRows.children, (item) => item.dataset.name);
+    const current = promptRows(node);
+    if (order.every((name, index) => name === current[index]?.name)) return;
+    changeAssemblerGraph(node, app.canvas, () => {
+      node.properties[REFERENCE_SETTINGS] = { ...node.properties[REFERENCE_SETTINGS], order };
+    });
+  }
+
+  function dragHandle(item) {
+    const grip = document.createElement("button");
+    grip.type = "button";
+    grip.className = "workflowx-assembler-grip";
+    grip.textContent = "⠿";
+    grip.title = "Drag to change the prompt order, or use the up and down arrow keys.";
+    grip.onpointerdown = (event) => {
+      if (event.button !== 0 || moving) return;
+      event.preventDefault();
+      grip.setPointerCapture(event.pointerId);
+      moving = item;
+      item.classList.add("moving");
+    };
+    grip.onpointermove = (event) => {
+      if (moving !== item || !grip.hasPointerCapture(event.pointerId)) return;
+      event.stopPropagation();
+      const y = event.clientY;
+      const bounds = list.getBoundingClientRect();
+      if (y < bounds.top + 16) list.scrollTop -= 12;
+      if (y > bounds.bottom - 16) list.scrollTop += 12;
+      // Move siblings so the captured handle stays attached during the drag.
+      const middle = (row) => {
+        const rect = row.getBoundingClientRect();
+        return rect.top + rect.height / 2;
+      };
+      while (item.previousElementSibling && y < middle(item.previousElementSibling)) {
+        switchRows.insertBefore(item.previousElementSibling, item.nextSibling);
+      }
+      while (item.nextElementSibling && y > middle(item.nextElementSibling)) {
+        switchRows.insertBefore(item.nextElementSibling, item);
+      }
+    };
+    function finish(event) {
+      if (moving !== item) return;
+      moving = null;
+      item.classList.remove("moving");
+      if (event.type === "pointerup") saveOrder();
+      refresh();
+    }
+    grip.onpointerup = grip.onlostpointercapture = grip.onpointercancel = finish;
+    grip.onkeydown = (event) => {
+      if (moving || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+      event.preventDefault();
+      const up = event.key === "ArrowUp";
+      const sibling = up ? item.previousElementSibling : item.nextElementSibling;
+      if (!sibling) return;
+      switchRows.insertBefore(sibling, up ? item.nextSibling : item);
+      saveOrder();
+      item.scrollIntoView({ block: "nearest" });
+    };
+    return grip;
+  }
+
   function refresh() {
-    if (!node.graph) return;
+    if (!node.graph || moving) return;
     const rows = promptRows(node);
     const names = new Set(rows.map(({ name }) => name));
-    for (const [name, label] of labels) {
+    for (const [name, item] of labels) {
       if (names.has(name)) continue;
-      label.remove();
+      item.remove();
       labels.delete(name);
     }
     rows.forEach((row, index) => {
-      let label = labels.get(row.name);
-      if (!label) {
-        label = document.createElement("label");
-        const caption = document.createElement("span");
+      let item = labels.get(row.name);
+      if (!item) {
+        item = document.createElement("div");
+        item.className = "workflowx-assembler-row";
+        item.dataset.name = row.name;
+        if (advanced) item.append(dragHandle(item));
+        const label = document.createElement("label");
         const toggle = document.createElement("input");
         toggle.type = "checkbox";
         toggle.setAttribute("role", "switch");
@@ -193,17 +276,22 @@ function attachPromptSwitches(node, advanced) {
           storeToggle(node, row.name, toggle.checked);
           refresh();
         });
-        label.append(caption, toggle);
-        labels.set(row.name, label);
+        label.append(document.createElement("span"), toggle);
+        item.append(label);
+        labels.set(row.name, item);
       }
-      if (switchRows.children[index] !== label) switchRows.insertBefore(label, switchRows.children[index] ?? null);
+      if (switchRows.children[index] !== item) switchRows.insertBefore(item, switchRows.children[index] ?? null);
+      if (advanced) item.firstElementChild.setAttribute("aria-label", `Move ${row.title}`);
+      const label = item.lastElementChild;
       const caption = label.firstElementChild;
       caption.textContent = row.title;
-      caption.title = row.binding
-        ? `${row.title} · ${row.binding.token} · ${row.target?.title || (row.binding.target ? "Missing mute target" : "Text binding")}`
-        : row.title;
+      const details = row.bindings.map(({ token, target }) => {
+        const title = target ? row.targets.get(target)?.title || "Missing mute target" : "Text binding";
+        return `${token} · ${title}`;
+      });
+      caption.title = [row.title, ...details].join("\n");
       label.lastElementChild.checked = row.checked;
-      label.lastElementChild.disabled = Boolean(row.binding?.target && (!row.target || (row.checked && row.binding.required)));
+      label.lastElementChild.disabled = row.locked;
     });
   }
 

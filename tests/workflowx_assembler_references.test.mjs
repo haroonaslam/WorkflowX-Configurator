@@ -53,6 +53,19 @@ function fixture({ preset = "minimax", muted = true, prefix = "", separatePrompt
   return { result: { output }, inventory, settings, id, socket };
 }
 
+test("a section stays active with a muted sibling and keeps socket numbering", () => {
+  const { result, inventory, settings } = fixture();
+  settings.bindings[1].section = "prompt_1";
+  settings.order = ["prompt_6", "prompt_1"];
+  bindAssemblerReferences(result, inventory);
+  const inputs = result.output[87].inputs;
+  assert.deepEqual(JSON.parse(inputs.text_options).order, settings.order);
+  assert.deepEqual(JSON.parse(inputs.disabled_slots), ["prompt_7"]);
+  assert.deepEqual(JSON.parse(inputs.reference_bindings), {
+    "<FACE_REF>": "<Picture 1>", "<HAND_REF>": null, "<BODY_REF>": "<Picture 3>",
+  });
+});
+
 test("compacts surviving numeric sockets and resolves after the enhancement switch", () => {
   const { result, inventory } = fixture();
   bindAssemblerReferences(result, inventory);

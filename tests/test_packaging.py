@@ -177,6 +177,14 @@ def test_combined_package_exports_workflowx_and_afj_nodes():
         ).result
         assert raw == "SECTION 1 <FACE_REF>\n\nMain prompt\n\nSECTION 2 Part B (2) <BODY_REF>"
         assert resolved.endswith("SECTION 2 Part B (2) <Picture 3>")
+        raw, _, resolved = advanced.execute(
+            "space", {**sections, "prompt_7": "SECTION {n} <BODY_REF> <FACE_REF>"},
+            disabled_slots='["prompt_2"]', section_rules=section_rules,
+            text_options='{"order":["prompt_7","prompt_2","prompt_7","prompt_1"]}',
+            reference_bindings='{"<FACE_REF>":"<Picture 1>","<BODY_REF>":"<Picture 3>"}',
+        ).result
+        assert raw == "SECTION 1 <BODY_REF> <FACE_REF> SECTION 2 <FACE_REF> Main prompt"
+        assert resolved == "SECTION 1 <Picture 3> <Picture 1> SECTION 2 <Picture 1> Main prompt"
         letter_sections = {f"prompt_{number}": "Section {a}" for number in range(1, 28)}
         assert advanced.execute("newline", letter_sections, section_rules=section_rules).result[0].endswith("Part AA (27)")
         aliased_rules = json.dumps([

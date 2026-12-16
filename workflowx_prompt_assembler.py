@@ -54,10 +54,14 @@ class PromptAssemblerX(io.ComfyNode):
 
     @classmethod
     def execute(cls, separator, prompts, custom_separator=", ", disabled_slots="[]"):
+        return cls.assemble(separator, prompts, custom_separator, disabled_slots, PROMPT_SLOTS)
+
+    @staticmethod
+    def assemble(separator, prompts, custom_separator, disabled_slots, slots):
         joiner = custom_separator if separator == "custom" else SEPARATORS.get(separator, ", ")
         disabled = disabled_prompt_names(disabled_slots)
         parts, debug_lines = [], []
-        for index, name in enumerate(PROMPT_SLOTS, 1):
+        for name in slots:
             if name not in prompts:
                 continue
             value = prompts[name] or ""
@@ -66,7 +70,7 @@ class PromptAssemblerX(io.ComfyNode):
             if enabled and fragment:
                 parts.append(fragment)
             status = "ON" if enabled else "OFF"
-            debug_lines.append(f"Slot {index}: [{status}] {value[:60]!r}")
+            debug_lines.append(f"Slot {name.removeprefix('prompt_')}: [{status}] {value[:60]!r}")
         assembled = joiner.join(parts)
         debug = "\n".join([
             "--- Prompt AssemblerX Debug ---",
@@ -112,9 +116,12 @@ class PromptAssemblerXAdvanced(io.ComfyNode):
                 reference_map="", reference_bindings="{}", section_rules="[]", text_options="{}"):
         warnings = set()
         disabled = disabled_prompt_names(disabled_slots)
-        prompts = apply_text_options(prompts, disabled, text_options)
-        prompts = apply_section_rules(prompts, disabled, section_rules, warnings)
-        assembled, debug = PromptAssemblerX.execute(separator, prompts, custom_separator, disabled_slots).result
+        options = json.loads(text_options)
+        ordered = [slot for slot in options.get("order", []) if slot in PROMPT_SLOTS]
+        slots = list(dict.fromkeys(ordered + PROMPT_SLOTS))
+        prompts = apply_text_options(prompts, disabled, options)
+        prompts = apply_section_rules(prompts, disabled, section_rules, warnings, slots)
+        assembled, debug = PromptAssemblerX.assemble(separator, prompts, custom_separator, disabled_slots, slots).result
         if reference_map:
             debug += "\n--- Queued reference bindings ---\n" + reference_map
         resolved = resolve_reference_tokens(assembled, reference_bindings, warnings)
@@ -125,8 +132,7 @@ class PromptAssemblerXAdvanced(io.ComfyNode):
         return io.NodeOutput(assembled, debug, resolved)
 
 
-def apply_text_options(prompts, disabled, raw_options):
-    options = json.loads(raw_options)
+def apply_text_options(prompts, disabled, options):
     prefixes = {entry["section"]: entry for entry in options.get("autoAdd", []) if entry["text"]}
     expansions = {entry["key"]: entry["value"] for entry in options.get("expanders", []) if entry["key"]}
     if not prefixes and not expansions:
@@ -156,7 +162,7 @@ def format_section_label(template, position):
     return template.replace("{n}", str(position)).replace("{a}", letter)
 
 
-def apply_section_rules(prompts, disabled, raw_rules, warnings):
+def apply_section_rules(prompts, disabled, raw_rules, warnings, slots):
     rules = {rule["find"]: rule for rule in json.loads(raw_rules) if rule["find"]}
     pattern = re.compile("|".join(re.escape(marker) for marker in sorted(rules, key=len, reverse=True))) if rules else None
     updated = prompts.copy()
@@ -171,7 +177,7 @@ def apply_section_rules(prompts, disabled, raw_rules, warnings):
             labels[rule["alias"]].add(value)
         return value
 
-    for slot in PROMPT_SLOTS:
+    for slot in slots:
         text = prompts.get(slot)
         if slot in disabled or not text or not text.strip():
             continue
