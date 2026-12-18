@@ -440,6 +440,10 @@ To try **Kandinsky ImageSR** or **SeedVR2**, open **Settings → Detailers → V
 
 DetailerX runs an ordered, draggable chain of upscaling, class-aware SAM detailers, realism processors, and DLSS5. It accepts MODEL, VAE, CLIP, positive/negative CONDITIONING, and IMAGE, then returns `final_image`, structured `processor_images`, and `detailer_masks`. Global SAM is the inherited default; each detailer can use its detector directly or override SAM1, SAM2.1, or SAM3. SAM3 includes BBox-controlled crop isolation for concept guidance inside each detector box. Repeatable custom detailers support detector-free, fully text-guided SAM3 concepts. Connect `processor_images` to DetailerX Preview and `detailer_masks` to DetailerX Masks to inspect cumulative stages and detector, raw SAM, and final masks. The [DetailerX guide](docs/detailer_x.md) covers global prompts, stage reruns, and DLAA reconstruction.
 
+To refine skin, hair or other fine textures, open a detailer's gear and turn on **Region / Inpaint → Detail-only blending**. Each pass starts with this option off. Turning it off restores the saved **Blend Strength**. [Detail-only blending and suggested settings](docs/detailer_x.md#detail-only-blending)
+
+During processing, **■ Cancel run** stops the current ComfyUI job at the next interruption point, including any remaining downstream steps. Other queued jobs stay in the queue. While paused, **✕** passes the original image downstream. [Entry controls and reruns](docs/detailer_x.md#entry-controls-and-reruns)
+
 ### Image ProcessorX
 
 ![Image ProcessorX](docs/images/workflowx-image-processor-x.png)

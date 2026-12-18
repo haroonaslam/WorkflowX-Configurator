@@ -255,9 +255,10 @@ def view(s):
     if s["state"] == "paused" and not entry["wait_indefinitely"]:
         remaining = max(0, entry["pause_minutes"] * 60 - (time.monotonic() - s["entered"]))
     busy = s.get("prompt_id") in ACTIVE_PROMPTS()
-    available=not busy and s["state"] in ("completed", "passed", "failed")
+    available=not busy and s["state"] in ("completed", "passed", "failed", "cancelled")
     latest=s.get("latest") or {}
     return dict(token=s["token"], owner=s["owner"], node=s["node"], state=s["state"], remaining=remaining,
+                prompt_id=s.get("prompt_id"), cancelling=bool(s.get("cancelling")),
                 skip=s["settings"]["entry"]["skip"],
                 queue_mode=s.get("queue_mode"),
                 revision=s["revision"], error=s["error"], can_rerun=bool(s["inputs"]) and available,
@@ -267,7 +268,36 @@ def view(s):
                 batch=int(s["inputs"]["image"].shape[0]) if s["inputs"] else 0)
 
 
+def cancel_run(s, prompt_id, queue):
+    # A retained rerun reuses its session token but gets a new prompt ID.
+    if not prompt_id or s.get("prompt_id") != prompt_id or s["state"] != "processing":
+        raise ValueError("This DetailerX run is no longer processing.")
+    if s.get("cancelling"):
+        return
+    if hasattr(queue, "interrupt_if_running"):
+        if not queue.interrupt_if_running(prompt_id):
+            raise ValueError("This job has already stopped.")
+    elif hasattr(queue, "interrupt_prompt"):
+        running, _ = queue.get_current_queue_volatile()
+        if not any(row[1] == prompt_id for row in running):
+            raise ValueError("This job has already stopped.")
+        queue.interrupt_prompt(prompt_id)
+    else:
+        raise ValueError("Update ComfyUI to cancel an individual run.")
+    s["cancelling"] = True
+
+
+def record_failure(s, exc):
+    from comfy.model_management import InterruptProcessingException
+    if isinstance(exc, InterruptProcessingException):
+        s["state"], s["error"] = "cancelled", ""
+    else:
+        s["state"], s["error"] = "failed", str(exc)
+
+
 def announce(s):
+    if s["state"] != "processing":
+        s.pop("cancelling", None)
     LOG.info("[DetailerX #%s] %s%s", s["node"], s["state"], f' — {s["error"]}' if s["error"] else "")
     try:
         from server import PromptServer
@@ -520,7 +550,7 @@ async def execute_entry(processor, inputs, settings, node=None, prompt=None, ext
         retain_result(s,result,"original")
         return result
     except BaseException as exc:
-        s["state"], s["error"] = "failed", str(exc)
+        record_failure(s, exc)
         raise
     finally:
         announce(s)
@@ -584,7 +614,10 @@ def register(server):
                 raise ValueError("Invalid owner")
             with LOCK:
                 s = get_session(data["token"], owner)
-                command(s, action, data.get("settings"), data.get("revision"))
+                if action == "stop":
+                    cancel_run(s, data.get("prompt_id"), server.prompt_queue)
+                else:
+                    command(s, action, data.get("settings"), data.get("revision"))
                 announce(s)
                 return web.json_response(view(s))
         except (ValueError, TypeError, KeyError) as exc:

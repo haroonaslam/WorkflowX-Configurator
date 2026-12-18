@@ -459,6 +459,31 @@ def prompt_conditioning(incoming, text, mode, clip, guidance_mode="incoming", la
     return _concat_conditioning([global_encoded,local_encoded]) if global_encoded is not None else local_encoded
 
 
+def transfer_detail(original, refined, radius, protection):
+    """Transfer the high-frequency change before feathering, in source pixels."""
+    import cv2
+
+    source = original.detach().float().numpy()
+    target = refined.detach().float().numpy()
+    delta = target - source
+    delta -= cv2.GaussianBlur(delta, (0, 0), radius)
+    if protection:
+        # Guard both positions of a displaced edge. A 20% luminance step
+        # gets full protection, while low-contrast texture passes through.
+        def edges(rgb):
+            gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+            dx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, scale=0.25)
+            dy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, scale=0.25)
+            return cv2.magnitude(dx, dy)
+
+        contrast = np.maximum(edges(source), edges(target))
+        guard = np.clip((contrast - 0.04) / 0.16, 0, 1)
+        guard = cv2.dilate(guard, np.ones((3, 3), np.uint8))
+        guard = cv2.GaussianBlur(guard, (0, 0), 1)
+        delta *= 1 - guard[..., None] * (protection / 100)
+    return (original + torch.from_numpy(delta)).clamp(0, 1)
+
+
 def detail(image, s, shared, model, clip, vae, positive, negative, return_debug=False, reuse_mask=None,
            global_prompts=None, global_cache=None):
     import nodes
@@ -492,7 +517,8 @@ def detail(image, s, shared, model, clip, vae, positive, negative, return_debug=
             reused_masks=torch.nn.functional.interpolate(reused_masks[:,None],size=image.shape[1:3],mode="bilinear",align_corners=False)[:,0]
         if reused_masks.shape[0]!=image.shape[0]:
             raise ValueError("Previous mask batch does not match the retained output batch")
-    blend_strength = s.get("blend_strength", 100) / 100
+    detail_only = s.get("detail_only", False)
+    blend_strength = (s["detail_strength"] if detail_only else s.get("blend_strength", 100)) / 100
     outputs = []
     detector_masks=[];refined_masks=[];blend_masks=[];region_counts=[];processed_counts=[];messages=[]
     for batch_index, frame in enumerate(image[..., :3]):
@@ -592,6 +618,8 @@ def detail(image, s, shared, model, clip, vae, positive, negative, return_debug=
             if rgb.shape[0] != 1:
                 raise ValueError("VAE decoded an unexpected batch size for a single detail crop")
             refined=resize(rgb.cpu(),w,h)[0]
+            if detail_only:
+                refined = transfer_detail(crop[0], refined, s["detail_radius"], s["edge_protection"])
             report("Blending refined region into image")
             # A reused blend mask already contains the original feathering.
             blend=(mask if reuse else blur(mask,s["feather"]))[...,None]

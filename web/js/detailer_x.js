@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { DETAILERS, REALISM, ORDER, applyVisibility, moveVisible, LABELS, MIN_WIDTH, PRESET_FIELDS, DETAILER_GEAR_TABS, presetValues, modified, applyPreset, customPreset, helpText, restore, serialize, rows, bodyHeight, minimumSize,profileStages,stageType,duplicatePass,defaultPassOrder,detailerNames,isDetailer,stage,labelFor,stageDescription,reconcileOutputSlots } from "./detailer_x_state.mjs?v=33";
+import { DETAILERS, REALISM, ORDER, applyVisibility, moveVisible, LABELS, MIN_WIDTH, PRESET_FIELDS, DETAILER_GEAR_TABS, presetValues, modified, applyPreset, customPreset, helpText, restore, serialize, rows, bodyHeight, minimumSize,profileStages,stageType,duplicatePass,defaultPassOrder,detailerNames,isDetailer,stage,labelFor,stageDescription,reconcileOutputSlots } from "./detailer_x_state.mjs?v=35";
 
 const TYPE="WorkflowX_DetailerX";
 let metadata;
@@ -62,6 +62,11 @@ const STYLE=`
 .dx-entry{min-height:36px;margin-bottom:8px;border-bottom:1px solid #ffffff25;padding-bottom:5px}
 .dx-toolbar{display:flex;gap:6px;flex-wrap:wrap}.dx-toolbar button{min-width:38px}.dx-toolbar button:disabled{opacity:.35;cursor:default}
 .dx-toolbar [aria-pressed=true]{background:#405783;border-color:#b4c6ff}
+.dx-toolbar button.dx-stop:not(:disabled){background:#932f38;border-color:#ef858c;color:white}
+.dx-dialog .dx-detail-switch{display:flex;align-items:center;gap:8px;cursor:pointer}
+.dx-dialog .dx-detail-switch input{appearance:none;display:grid;align-items:center;width:34px;height:20px;min-height:20px;padding:2px;margin:0;border-radius:12px;background:#424753;cursor:pointer}
+.dx-detail-switch input::before{content:"";width:14px;height:14px;background:#fff;border-radius:50%}
+.dx-dialog .dx-detail-switch input:checked{background:#3266ba;justify-items:end}
 `;
 function el(tag, className, text) { const e=document.createElement(tag); if(className)e.className=className; if(text!==undefined)e.textContent=text; return e; }
 let dismissTooltip=()=>{};
@@ -105,6 +110,7 @@ const restorationLabels = {seedvr_model:"SeedVR2 model",upscale_strength:"Streng
   smoothing_radius:"Smoothing radius (px)", tonal_threshold:"Tonal threshold (0–255)",
   edge_blend_radius:"Blend radius (px per side)", edge_contrast_limit:"Max edge contrast (0–255)"};
 function title(key){
+  if(key==="detail_radius")return "Detail radius (px)";
   if (Object.hasOwn(restorationLabels, key)) return restorationLabels[key];
   if(key==="enable_dlaa_reconstruction")return "Enable DLAA Reconstruction";return key.replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase());}
 function dirty(node){node.setDirtyCanvas?.(true,true);app.graph?.change?.();}
@@ -141,9 +147,13 @@ function acceptEntry(node,data){
   // HTTP command acknowledgements can arrive after the processing WebSocket
   // event. A released execution cannot go back through its entry gate.
   if(data.token&&data.token===x.entry?.token&&
-    ["processing","completed","passed","failed"].includes(x.entry.state)&&
+    ["processing","completed","passed","failed","cancelled"].includes(x.entry.state)&&
     ["waiting","paused"].includes(data.state))return;
   if(data.owner)x.owner=data.owner;
+  if(data.state==="cancelled"){
+    x.message="Cancelled";x.progress=null;
+    for(const row of x.root?.querySelectorAll?.('[data-run-state="processing"]')||[])row.removeAttribute("data-run-state");
+  }
   x.entry=data;x.entryRevision=Math.max(x.entryRevision||0,data.revision||0);
   x.entryDeadline=data.state==="paused"&&data.remaining!=null?Date.now()+data.remaining*1000:null;
   x.entryConnectionError=null;updateEntry(node);
@@ -223,6 +233,8 @@ function updateStatus(node){
   let text=x.entryText||"Ready";
   if(!state||state==="ready"||state==="processing")text=x.message||text;
   if(state==="completed"&&x.progress?.state==="complete")text=x.message||text;
+  if(state==="cancelled")text="Cancelled";
+  if(state==="processing"&&x.entry.cancelling)text="Stopping at the next safe point…";
   if(x.localError)text=x.localError;
   x.status.textContent=text;x.status.title=text;
   x.status.classList.toggle?.("dx-error",!!x.localError||state==="failed"||x.progress?.state==="failed");
@@ -272,6 +284,11 @@ function updateRefineButtons(node){
   const busy=["paused","processing","queued","waiting"].includes(x.entry?.state)||!!x.entryPending;
   for(const control of x.refineButtons)control.disabled=busy;
 }
+function markQueued(x,job,mode){
+  // WebSocket progress can arrive before the queue request returns.
+  if(job.prompt_id && x.entry?.prompt_id===job.prompt_id && !["queued","waiting"].includes(x.entry.state))return;
+  x.entry={...x.entry,...job,state:"queued",can_rerun:false,can_refine_original:false,can_refine_output:false,queue_mode:mode};
+}
 async function selectiveRun(node,stageName,source,maskMode){
   const x=node._dx;if(x.entryPending)return;
   const connectedOriginal=source==="original"&&!x.entry?.can_refine_original;
@@ -284,19 +301,19 @@ async function selectiveRun(node,stageName,source,maskMode){
   try{
     if(connectedOriginal){
       const queued=await connectedSelectiveRun(node,graph,target,stageName);
-      x.entry={...x.entry,...queued,state:"queued",can_rerun:false,can_refine_original:false,can_refine_output:false,queue_mode:"connected_selective"};
+      markQueued(x,queued,"connected_selective");
       x.message=`Queued selective refinement · ${labelFor(x.state,stageName)} · connected original input`;
       return;
     }
     const {response,data}=await submitRerun("/workflowx_configurator/detailer_x/selective_rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),token:x.entry.token,target,prompt:graph.output,settings:serialize(x.state),stage:stageName,source,mask_mode:maskMode,client_id:api.clientId,extra_data:rerunExtraData(graph.workflow)})});
     if(source==="original"&&response.status===409&&data.code==="upstream_changed"){
       const queued=await connectedSelectiveRun(node,graph,target,stageName);
-      x.entry={...x.entry,...queued,state:"queued",can_rerun:false,can_refine_original:false,can_refine_output:false,queue_mode:"connected_selective"};
+      markQueued(x,queued,"connected_selective");
       x.message="Input changed. Refining the current image with a fresh mask.";
       return;
     }
     if(!response.ok)throw new Error(data.error||"Unable to queue selective refinement");
-    x.entry={...x.entry,state:"queued",can_rerun:false,can_refine_original:false,can_refine_output:false,queue_mode:"selective"};
+    markQueued(x,data,"selective");
     x.message=`Queued selective refinement · ${labelFor(x.state,stageName)} · ${source==="original"?"original input":maskMode==="reuse"?"latest output · reuse mask":"latest output · remask"}`;
   }finally{x.entryPending=false;updateEntry(node);}
 }
@@ -354,6 +371,7 @@ function updateEntry(node){
   x.entryButtons.skip.disabled=["processing","queued"].includes(state)||!!x.entryPending;
   for(const key of ["resume","cancel"])x.entryButtons[key].disabled=!paused||!!x.entryPending||!!x.entryConnectionError;
   x.entryButtons.rerun.disabled=busy||!!x.entryPending;
+  x.entryButtons.stop.disabled=state!=="processing"||!x.entry.prompt_id||!x.entry.token||!!x.entry.cancelling||!!x.entryPending||!!x.entryConnectionError;
   updateRefineButtons(node);
 }
 function renderEntry(node){
@@ -362,6 +380,12 @@ function renderEntry(node){
   const run=async action=>{if(x.entryPending)return;x.localError=null;x.entryPending=true;updateEntry(node);try{
     if(action==="pause"){x.state.entry.pause=!x.state.entry.pause;persist(node);}
     else if(action==="skip"){x.state.entry.skip=!x.state.entry.skip;persist(node);await x.entryQueue;}
+    else if(action==="stop"){
+      const prompt_id=x.entry?.prompt_id;
+      if(!prompt_id||x.entry.state!=="processing")return;
+      const data=await entryRequest(node,"stop",{prompt_id});
+      if(x.entry.prompt_id===prompt_id&&x.entry.state==="processing")acceptEntry(node,data);
+    }
     else if(action==="rerun"){
       if(!inputConnected(node,"image")){
         x.localError="Image input not detected — connect an IMAGE output to DetailerX.";
@@ -372,15 +396,15 @@ function renderEntry(node){
       if(!target)throw new Error("Cannot resolve this node in the current graph. Queue the ordinary workflow.");
       if(!x.entry?.can_rerun){
         const queued=await connectedRerun(node,graph,target);
-        x.entry={...x.entry,...queued,state:"queued",can_rerun:false,can_refine_original:false,can_refine_output:false,queue_mode:"connected"};x.message="Connected image queued — running only required upstream dependencies and downstream consumers.";
+        markQueued(x,queued,"connected");x.message="Connected image queued — running only required upstream dependencies and downstream consumers.";
         return;
       }
       const {response,data}=await submitRerun("/workflowx_configurator/detailer_x/rerun",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner:entryOwner(node),token:x.entry.token,target,prompt:graph.output,settings:serialize(x.state),client_id:api.clientId,extra_data:rerunExtraData(graph.workflow)})});
 
       if(response.status===409&&data.code==="upstream_changed"){
-        const queued=await connectedRerun(node,graph,target);x.entry={...x.entry,...queued};x.message="Upstream input changed — running the current DetailerX branch.";
+        const queued=await connectedRerun(node,graph,target);markQueued(x,queued,"connected");x.message="Upstream input changed — running the current DetailerX branch.";
       }else if(!response.ok)throw new Error(data.error);
-      x.entry={...x.entry,state:"queued",can_rerun:false,queue_mode:data.code==="upstream_changed"?"connected":"retained"};
+      else markQueued(x,data,"retained");
     }else{await x.entryQueue;const data=await entryRequest(node,action,{settings:serialize(x.state),revision:(x.entryRevision||0)+1});acceptEntry(node,data);}
   }catch(e){report(node,e);}finally{x.entryPending=false;updateEntry(node);}};
   for(const [key,icon,description] of [
@@ -390,6 +414,11 @@ function renderEntry(node){
     ["resume","▶","Use this node's toggles and applied settings at the time you click Resume—not when the workflow was queued. Apply open gear dialogs first. Skip, if enabled, passes the input through unchanged."],
     ["rerun","↻","Run with current applied settings. A retained image is reused without upstream generation. Otherwise, only this node's required upstream branch and its downstream consumers are queued; unrelated generation branches are excluded. Pause and Skip are bypassed for this run."],
   ]){const b=button(icon,()=>run(key));help(b,description);b.setAttribute("aria-label",title(key));x.entryButtons[key]=b;toolbar.append(b);}
+  const stop=button("■ Cancel run",()=>run("stop"),"dx-stop");
+  stop.setAttribute("aria-label","Cancel run");
+  help(stop,"Stop this run or rerun, including the steps that follow it. Other queued jobs stay in the queue.");
+  x.entryButtons.stop=stop;
+  toolbar.append(stop);
   const gearButton=button("⚙",()=>nodeSettings(node));
   help(gearButton,"Node settings: Flow, Seed, global Prompts, Detailers, and shared SAM configuration.");gearButton.setAttribute("aria-label","Node settings");toolbar.append(gearButton);
   x.entryPanel.append(toolbar);x.root.append(x.entryPanel);updateEntry(node);
@@ -760,7 +789,7 @@ function field(section,key,object,onEdit){
   }
   else if(optionsFor(section,key)){control=el("select");for(const v of optionsFor(section,key)){const o=el("option","",optionLabel(key,v));o.value=v;control.append(o);}control.value=object[key];control.addEventListener("change",()=>{object[key]=typeof object[key]==="number"?Number(control.value):control.value;control.setAttribute("aria-description",helpText(section,key,object[key]));});}
   else if(typeof object[key]==="boolean"){control=el("input");control.type="checkbox";control.checked=object[key];control.addEventListener("change",()=>object[key]=control.checked);}
-  else if(key==="blend_strength" || key==="restoration_strength" || key==="upscale_strength"){
+  else if(["blend_strength","restoration_strength","upscale_strength","detail_strength","edge_protection"].includes(key)){
     const slider=el("div","dx-range"),readout=el("output");
     control=el("input");
     const [min,max,step]=metadata.ranges[key];
@@ -872,9 +901,37 @@ function gear(node,section){
     target.append(box);
   }
   const detailerInternal=new Set(["enabled","label","catalog_id","catalog_revision","class_labels","sam_strategy","sam_override","mask_concept"]);
-  const detailerKnown=new Set(DETAILER_GEAR_TABS.flatMap(tab=>tab.keys));
+  const detailControls=["detail_strength","detail_radius","edge_protection"];
+  const detailerKnown=new Set([...DETAILER_GEAR_TABS.flatMap(tab=>tab.keys),"detail_only",...detailControls]);
+  function blendGroup(target){
+    const normal=field(kind,"blend_strength",draft);
+    const group=el("fieldset"),legend=el("legend"),controls=el("div");
+    const label="Detail-only blending";
+    const description=helpText(kind,"detail_only");
+    const enabled=el("input");
+    enabled.type="checkbox";
+    enabled.setAttribute("role","switch");
+    enabled.checked=draft.detail_only;
+    const caption=el("label","dx-detail-switch");
+    caption.append(enabled,document.createTextNode(" "+label));
+    help(caption,description);
+    help(enabled,description);
+    legend.append(caption);
+    for(const key of detailControls)controls.append(field(kind,key,draft));
+    const sync=()=>{
+      draft.detail_only=enabled.checked;
+      normal.style.display=enabled.checked?"none":"";
+      controls.hidden=!enabled.checked;
+      for(const input of controls.querySelectorAll("input"))input.disabled=!enabled.checked;
+    };
+    enabled.addEventListener("change",sync);
+    sync();
+    group.append(legend,el("p","dx-section-note","Keep the original colour and shading while adding fine texture."),controls);
+    target.append(normal,group);
+  }
   function appendDetailerField(target,key){
     if(!Object.hasOwn(draft,key))return;
+    if(key==="blend_strength"){blendGroup(target);return;}
     if(key==="class_ids"){target.append(classSelector(draft));return;}
     target.append(field(kind,key,draft,key==="detector"?()=>populate():undefined));
   }
@@ -1043,6 +1100,7 @@ api.addEventListener("execution_start",recoverEntries);
 // Completion is announced before the queue releases the job. Recover availability
 // once afterward so retained-input Rerun becomes available without continuous polling.
 api.addEventListener("execution_success",()=>setTimeout(recoverEntries,300));
+api.addEventListener("execution_interrupted",()=>setTimeout(recoverEntries,300));
 api.addEventListener("reconnecting",()=>{
   for(const node of instances){node._dx.entryConnectionError="Connection lost — reconnecting";updateEntry(node);}
 });

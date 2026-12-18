@@ -1,6 +1,6 @@
 export const OUTPUT_DETAILERS = ["face", "breast", "pussy", "hand", "foot"];
 export const DETAILERS = [...OUTPUT_DETAILERS,"hair","anything"];
-export {helpText} from "./detailer_x_help.mjs?v=20";
+export {helpText} from "./detailer_x_help.mjs?v=22";
 export const LEGACY_REALISM = ["brightness", "grain", "hsv", "levels", "sharpen"];
 const RESTORATION_PASSES = ["deband_esrgan","fs_lf_smoother","fs_edge_blend"];
 export const ADVANCED = [...RESTORATION_PASSES,"rgb","gamma","highlights_shadows","color_balance","temperature","lens","pixel_perturb","neural_grain","lut","camera","compression"];
@@ -184,6 +184,11 @@ export function restore(value, defaults, catalog=[]) {
   }
   result.passes=structuredClone(input.passes||{});
   for (const pass of Object.values(result.passes)) {
+    if (DETAILERS.includes(pass.type) && pass.settings) {
+      for (const key of ["detail_only","detail_strength","detail_radius","edge_protection"]) {
+        pass.settings[key] ??= defaults[pass.type]?.[key];
+      }
+    }
     if (pass.type === "upscaler" && pass.settings) pass.settings.upscale_strength ??= 100;
   }
   if (defaults.highlights_shadows) {

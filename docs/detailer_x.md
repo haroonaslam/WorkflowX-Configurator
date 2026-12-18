@@ -45,6 +45,20 @@ First active execution fetches only missing published files. Complete local inst
 
 **FS Edge-Centered Blend** softens detected tonal transitions on the low-frequency layer. It pairs pixels on opposite sides of each edge and applies equal lightening and darkening while carrying over fine texture. Defaults are **50% strength**, **4 px separation scale**, **20 px blend radius per side**, and **72/255 max edge contrast**. Set **Apply to → Skin** to limit it on a portrait. A feathered mask applies the same weight to both ends of a pair.
 
+## Detail-only blending
+
+Open a detailer's gear, choose **Region / Inpaint**, turn on **Detail-only blending**, then click **Apply**. Each pass saves its own settings, including copies and custom detailers. The switch defaults to **off** for both new and existing workflows.
+
+Use this mode to add fine texture while keeping the original colour and broader shading. It uses the same feathered mask as normal blending. **Detail Strength** takes the place of **Blend Strength** while the switch is on. Turn it off to restore your saved normal blend, for example when you want to change the shape of a feature.
+
+| Control | Default | Suggested starting ranges |
+| --- | --- | --- |
+| Detail Strength | 60% | Try 20–40% for a subtle change, 40–60% for clearer skin texture or 60–80% for more pronounced detail. At 0% the image passes through unchanged. |
+| Detail radius (px) | 3 px | Try 1–2 px for fine pores and hairs, 3–5 px for skin texture or 6–10 px for wrinkles and folds. The radius uses pixels in the image entering this pass. |
+| Edge Protection | 80% | Try 70–90% if eyelashes or outlines look doubled or too sharp. Use 40–60% for moderate protection or 10–30% to allow more detail near edges. |
+
+For a subtle face refinement, try **Sampling → Denoise** at **0.05**, then start with **30%** detail strength, **3 px** radius and **80%** edge protection. Denoise controls how much the model reworks the crop. Detail Strength controls how much of the resulting texture appears in the image. Use **Refine Original** to compare settings from the same input.
+
 ## Regional mask settings
 
 Open the finishing pass gear and choose **Subject**, **Skin**, or **Background** under **Apply to**. Click the gear beside the selector to edit that region's mask. Each pass remembers separate settings for all three regions. **Whole image** bypasses mask detection.
@@ -129,7 +143,16 @@ Updates identify prompt encoding, detection, SAM masking, crop VAE encode/decode
 
 ## Entry controls and reruns
 
-The toolbar operates **only before the first stage**. Pause and Skip are saved, persistent toggles that remain enabled until disabled. Skip takes priority over Pause during ordinary queues and Resume; enabling it while paused releases the input immediately. Cancel releases only the current paused run without changing either toggle. Bypass returns the original input through `final_image` and an original-only preview bundle through `processor_images`, so downstream nodes can continue.
+Choose the toolbar action based on whether you want downstream steps to continue.
+
+| When | Action | Result |
+| --- | --- | --- |
+| Paused before processing | **✕ Cancel** | Skips detailing once and sends the original image downstream. Pause and Skip keep their saved settings. |
+| Processing a normal run, rerun or selective refinement | **■ Cancel run** | Interrupts the current ComfyUI job, including its remaining downstream steps. Other queued jobs stay in the queue. |
+
+**Cancel run** becomes available when DetailerX starts processing. After you click it, the status shows **Stopping at the next safe point…** until ComfyUI can interrupt the operation. Once the status reads **Cancelled** and the job leaves the queue, **Rerun** can reuse the retained input. If ComfyUI reports that it cannot cancel an individual run, update ComfyUI to enable this control.
+
+**Pause** and **Skip** are persistent toggles. Skip takes priority over Pause during ordinary queues and Resume. Enabling Skip while paused releases the input immediately. Bypass returns the original input through `final_image` and an original-only preview bundle through `processor_images`, so downstream nodes can continue.
 
 Resume applies the latest acknowledged settings. While paused, toggle/inline changes and applied gear dialogs synchronize to the server; look for **Changes saved**. Unapplied dialog drafts are excluded. The gear sets minutes from the original entry time (default five), or indefinite waiting. Expiry automatically processes the latest acknowledged settings. An invalid update blocks expiry until corrected. Pause does not stop an already running stage. The current ComfyUI queue job stays open while paused; native interruption remains available.
 

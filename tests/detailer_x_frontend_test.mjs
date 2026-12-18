@@ -161,12 +161,18 @@ test("confirmed pause enables Resume and Cancel; processing and lost connection 
   const source=await readFile(new URL("../web/js/detailer_x.js",import.meta.url),"utf8");
   const body=source.slice(source.indexOf("function updateEntry("),source.indexOf("function renderEntry("));
   const update=new Function("updateStatus","updateRefineButtons",body+";return updateEntry;")(()=>{},()=>{});
-  const entryButtons=Object.fromEntries(["pause","skip","resume","cancel","rerun"].map(k=>[k,{setAttribute(){}}]));
+  const entryButtons=Object.fromEntries(["pause","skip","resume","cancel","rerun","stop"].map(k=>[k,{setAttribute(){}}]));
   const node={_dx:{entryPanel:{},entry:{state:"paused",remaining:45},state:{entry:{pause:true,skip:false}},entryButtons}};
   update(node);assert.equal(entryButtons.resume.disabled,false);assert.equal(entryButtons.cancel.disabled,false);
+  assert.equal(entryButtons.stop.disabled,true);
   assert.match(node._dx.entryText,/Paused/);
   node._dx.entryConnectionError="offline";update(node);assert.equal(entryButtons.resume.disabled,true);
   node._dx.entryConnectionError=null;node._dx.entry.state="processing";update(node);assert.equal(entryButtons.resume.disabled,true);
+  assert.equal(entryButtons.stop.disabled,true);
+  Object.assign(node._dx.entry,{token:"session",prompt_id:"job"});
+  update(node);assert.equal(entryButtons.stop.disabled,false);
+  node._dx.entry.cancelling=true;
+  update(node);assert.equal(entryButtons.stop.disabled,true);
 });
 test("legacy Qwen display name migrates while preserving existing values",()=>{
   const preset={id:"qwen21",label:"Qwen 2.1 — Current workflow",values:{face:{denoise:.15}}};
@@ -384,7 +390,16 @@ test("Rerun detects an image link and supports connected-input fallback",async()
   assert.match(source,/connected_rerun/);
   assert.match(source,/connected_selective_rerun/);
   assert.match(source,/required upstream dependencies and downstream consumers/);
-  assert.match(source,/x\.entry=\{\.\.\.x\.entry,\.\.\.queued,state:"queued"/);
+  const queueCode=source.slice(source.indexOf("function markQueued("),source.indexOf("async function selectiveRun("));
+  const markQueued=new Function(queueCode+";return markQueued;")();
+  const x={entry:{state:"completed",prompt_id:"old"}};
+  const job={prompt_id:"new",token:"connected-session"};
+  markQueued(x,job,"connected");
+  assert.equal(x.entry.state,"queued");
+  assert.equal(x.entry.token,job.token);
+  x.entry.state="processing";
+  markQueued(x,job,"connected");
+  assert.equal(x.entry.state,"processing");
 });
 test("processor rows expose selective original, mask-reuse, and remask actions",async()=>{
   const source=await readFile(new URL("../web/js/detailer_x.js",import.meta.url),"utf8");

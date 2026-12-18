@@ -25,6 +25,40 @@ def session(paused=True):
     return entry.new_session('owner','dx',settings)
 
 
+@pytest.mark.parametrize("atomic", [True, False])
+def test_cancel_run_targets_only_active_job_and_rejects_stale_replay(atomic):
+    stopped = []
+    queue = SimpleNamespace(get_current_queue_volatile=lambda: ([(0, "other"), (1, "current")], []),
+                            interrupt_prompt=stopped.append)
+    if atomic:
+        queue.interrupt_if_running = lambda job: stopped.append(job) or True
+    s = session(False)
+    s.update(state="processing", prompt_id="current")
+    with pytest.raises(ValueError):
+        entry.cancel_run(s, "previous", queue)
+    entry.cancel_run(s, "current", queue)
+    entry.cancel_run(s, "current", queue)
+    assert stopped == ["current"]
+    assert entry.view(s)["cancelling"]
+    s["state"] = "completed"
+    with pytest.raises(ValueError):
+        entry.cancel_run(s, "current", queue)
+
+
+def test_interrupted_replay_retains_input_for_retry(monkeypatch):
+    from comfy.model_management import InterruptProcessingException
+    s = session(False)
+    s.update(state="queued", prompt_id="job", inputs={"image":torch.ones(1,2,2,3)})
+
+    def interrupted(*args, **kwargs):
+        raise InterruptProcessingException()
+
+    monkeypatch.setattr(DetailerX, "process", interrupted)
+    with pytest.raises(InterruptProcessingException):
+        DetailerXReplay().run(s["token"], json.dumps(config.DEFAULTS), "job", "dx")
+    assert s["state"] == "cancelled" and entry.view(s)["can_rerun"]
+
+
 @pytest.mark.parametrize('action,expected',[('resume',True),('skip',False),('cancel',False)])
 def test_gate_actions_and_persistent_pause(action,expected):
     async def exercise():

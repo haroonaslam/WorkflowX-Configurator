@@ -144,6 +144,7 @@ class DetailerX:
                                 result=finish(image,kind,stage,mask_debug)
                             else:
                                 result=p.dlss(image,stage)
+                        p.cancelled()
                         image=result.detach().cpu()
                         CACHE.put(key,{"image":image,"debug":mask_debug} if has_masks else image)
                         stage_state="processed"
@@ -223,6 +224,7 @@ class DetailerX:
                     debug={} if regional else None
                     result=finish(base,kind,stage,debug)
                 else:result=p.dlss(base,stage)
+            p.cancelled()
             result=result.detach().cpu()
         except Exception as exc:
             status(unique_id,stage_name,"failed",1,1,str(exc))
@@ -451,7 +453,7 @@ def register_routes():
         except (ValueError,FileNotFoundError,OSError,RuntimeError) as exc:
             return web.json_response({"error":str(exc)},status=400)
 
-from .entry import Capture, Snapshot, get_session, snapshot, announce, LOCK, effective_metadata, retain, retain_result
+from .entry import Capture, Snapshot, get_session, snapshot, announce, LOCK, effective_metadata, retain, retain_result, record_failure
 from .preview import DetailerXPreview, stage_label
 from .masks import DetailerXMasks
 
@@ -487,7 +489,7 @@ class DetailerXReplay:
             s["state"]="completed"
             return result
         except BaseException as exc:
-            s["state"],s["error"]="failed",str(exc)
+            record_failure(s, exc)
             raise
         finally:
             announce(s)
@@ -521,7 +523,7 @@ class DetailerXSelective:
             s["state"]="completed"
             return result
         except BaseException as exc:
-            s["state"],s["error"]="failed",str(exc)
+            record_failure(s, exc)
             raise
         finally:
             announce(s)
@@ -558,7 +560,7 @@ class DetailerXConnectedSelective:
             s["state"]="completed"
             return result
         except BaseException as exc:
-            s["state"],s["error"]="failed",str(exc)
+            record_failure(s, exc)
             raise
         finally:
             announce(s)

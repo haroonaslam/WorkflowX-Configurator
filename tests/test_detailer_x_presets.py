@@ -58,6 +58,18 @@ def test_atomic_library_conflict_restore_and_isolation(tmp_path):
     with pytest.raises(ValueError): presets.save(custom, 0, path)
 
 
+def test_detail_transfer_preserves_tone_and_protects_shifted_edges():
+    source = torch.full((48, 48, 3), .25)
+    source[:, 24:] = .75
+    assert torch.allclose(p.transfer_detail(source, source + .1, 3, 80), source)
+    moved = source.roll(1, dims=1)
+    moved[10, 10] += .04
+    plain = p.transfer_detail(source, moved, 3, 0)
+    guarded = p.transfer_detail(source, moved, 3, 80)
+    assert guarded[10, 10, 0] > .28
+    assert (guarded[:, 24] - source[:, 24]).abs().mean() < (plain[:, 24] - source[:, 24]).abs().mean()
+
+
 @pytest.mark.parametrize("source_channels", [3,4])
 @pytest.mark.parametrize("decoded_channels", [3,4])
 @pytest.mark.parametrize("decode_mode", ["normal","tiled","oom"])
@@ -103,6 +115,12 @@ def test_detail_rgb_rgba_composite(monkeypatch, source_channels, decoded_channel
         assert torch.equal(passthrough, image)
         reused, _ = p.detail(image, dict(s, blend_strength=75), *args, reuse_mask=partial_debug["blend"])
         assert torch.allclose(reused, blended)
+        texture = dict(s, detail_only=True, blend_strength=0, detail_strength=100)
+        full, _ = p.detail(image, texture, *args, reuse_mask=partial_debug["blend"])
+        partial, _ = p.detail(image, dict(texture, detail_strength=60), *args, reuse_mask=partial_debug["blend"])
+        assert not torch.equal(full, image)
+        assert torch.allclose(partial, torch.lerp(image, full, .6))
+        assert torch.equal(partial[..., 3], image[..., 3])
 
 
 @pytest.mark.parametrize("shape", [(1,8,8,1),(1,8,8,8),(8,8,3),(0,8,8,3)])
