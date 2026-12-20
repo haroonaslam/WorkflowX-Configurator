@@ -1,6 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { $el } from "../../scripts/ui.js";
+
+const { $el } = window.comfyAPI.ui;
 
 const ROUTE = "/xflows";
 const STORE_PREFIX = "xflows";
@@ -3009,7 +3010,7 @@ async function registerFallbackButton() {
     if (panel.style.display !== "none") loadData(false);
   };
   try {
-    const { ComfyButton } = await import("../../scripts/ui/components/button.js");
+    const { ComfyButton } = window.comfyAPI.button;
     const workflowButton = new ComfyButton({
       icon: "folder",
       action: toggle,

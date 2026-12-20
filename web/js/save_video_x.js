@@ -1,6 +1,8 @@
 import { app } from "/scripts/app.js";
-import { setWidgetConfig } from "/extensions/core/widgetInputs.js";
 import { applyTextReplacements } from "/scripts/utils.js";
+
+// widgetInputs is internal to the ComfyUI frontend; window.comfyAPI replaces the deprecated legacy import path.
+const { setWidgetConfig } = window.comfyAPI.widgetInputs;
 
 const NODE_NAME = "WorkflowX_SaveVideoX";
 const AUDIO_FILTERS = [
