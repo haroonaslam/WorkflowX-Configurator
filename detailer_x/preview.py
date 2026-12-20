@@ -18,6 +18,7 @@ STAGE_LABELS = {
     "hand": "Hand detailer",
     "foot": "Foot detailer",
     "hair": "Hair detailer",
+    "denoiser": "Image Denoiser",
     "anything": "Anything detailer",
     "brightness": "Brightness / Contrast",
     "grain": "Grain",

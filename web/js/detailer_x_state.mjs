@@ -1,13 +1,13 @@
 export const OUTPUT_DETAILERS = ["face", "breast", "pussy", "hand", "foot"];
 export const DETAILERS = [...OUTPUT_DETAILERS,"hair","anything"];
-export {helpText} from "./detailer_x_help.mjs?v=22";
+export {helpText} from "./detailer_x_help.mjs?v=23";
 export const LEGACY_REALISM = ["brightness", "grain", "hsv", "levels", "sharpen"];
 const RESTORATION_PASSES = ["deband_esrgan","fs_lf_smoother","fs_edge_blend"];
 export const ADVANCED = [...RESTORATION_PASSES,"rgb","gamma","highlights_shadows","color_balance","temperature","lens","pixel_perturb","neural_grain","lut","camera","compression"];
 export const REALISM = [...LEGACY_REALISM.slice(0, -1), ...RESTORATION_PASSES, "sharpen",
   ...ADVANCED.filter(kind => !RESTORATION_PASSES.includes(kind))];
 const SR = ["kandinsky","seedvr2"];
-export const ORDER = ["upscaler",...SR,...DETAILERS,...REALISM,"dlss5"];
+export const ORDER = ["upscaler",...SR,...DETAILERS,"denoiser",...REALISM,"dlss5"];
 export const MIN_WIDTH = 520;
 export const DETAILERX_OUTPUTS = [
   {name:"final_image",type:"IMAGE"},
@@ -51,8 +51,8 @@ export function duplicatePass(state,source) {
   return id;
 }
 export function defaultPassOrder(state) {
-  const originals=["upscaler",...SR,...DETAILERS,...Object.keys(state.extra_detailers||{}),...REALISM,"dlss5"];
-  const ordered=originals.flatMap(name=>[name,...state.order.filter(id=>state.passes?.[id]?.origin===name)]);
+  const originals=["upscaler",...SR,...DETAILERS,...Object.keys(state.extra_detailers||{}),"denoiser",...REALISM,"dlss5"];
+  const ordered=originals.filter(name=>state.order.includes(name)).flatMap(name=>[name,...state.order.filter(id=>state.passes?.[id]?.origin===name)]);
   return [...ordered,...state.order.filter(id=>!ordered.includes(id))];
 }
 export function detailerNames(state) { return [...DETAILERS,...Object.keys(state?.extra_detailers||{}),...Object.keys(state.passes||{}).filter(id=>isDetailer(state,id))]; }
@@ -88,7 +88,7 @@ export function applyPreset(state,preset) {
   return state;
 }
 export function customPreset(state) { return {id:"custom",label:"Custom",family:"custom",revision:1,values:presetValues(state)}; }
-export const LABELS = {upscaler:"Upscaler", kandinsky:"Kandinsky ImageSR", seedvr2:"SeedVR2", face:"Face detailer", breast:"Breast detailer", pussy:"Pussy detailer", hand:"Hand detailer", foot:"Foot detailer",hair:"Hair detailer",anything:"Anything detailer", realism:"Realism helpers", brightness:"Brightness / Contrast", grain:"Grain", hsv:"HSV", levels:"Levels", sharpen:"Lucy Sharpen", dlss5:"DLSS5"};
+export const LABELS = {upscaler:"Upscaler", kandinsky:"Kandinsky ImageSR", seedvr2:"SeedVR2", face:"Face detailer", breast:"Breast detailer", pussy:"Pussy detailer", hand:"Hand detailer", foot:"Foot detailer",hair:"Hair detailer",anything:"Anything detailer",denoiser:"Image Denoiser", realism:"Realism helpers", brightness:"Brightness / Contrast", grain:"Grain", hsv:"HSV", levels:"Levels", sharpen:"Lucy Sharpen", dlss5:"DLSS5"};
 Object.assign(LABELS,{deband_esrgan:"Deband ESRGAN",fs_lf_smoother:"FS LF Smoother",fs_edge_blend:"FS Edge-Centered Blend",rgb:"RGB",gamma:"Gamma",highlights_shadows:"Highlights / Shadows",color_balance:"Color Balance",temperature:"Kelvin White Balance",lens:"Lens Optic Axis",pixel_perturb:"Pixel Perturb",neural_grain:"Neural Grain",lut:"LUT",camera:"Camera Simulator",compression:"Multi-Compression"});
 const STAGE_DESCRIPTIONS = {
   face: "Finds faces and redraws those regions to refine facial features.",
@@ -97,6 +97,7 @@ const STAGE_DESCRIPTIONS = {
   hand: "Finds hands and redraws those regions to refine fingers and hand detail.",
   foot: "Finds feet and redraws those regions to refine toes and foot detail.",
   hair: "Finds hair and redraws that region to refine strands and texture.",
+  denoiser: "Refine the whole image at its current size, or limit changes to faces, people or the background.",
   anything: "Finds the regions targeted by your detector or mask settings and redraws their details.",
   kandinsky: "Bring out skin and hair texture at the same size or enlarge the image. Missing weights download on the first active run.",
   seedvr2: "Restore each photo separately. Pick 7B Sharp for detail or 3B to save memory. Only missing weights download on first use.",
@@ -169,8 +170,13 @@ export function restore(value, defaults, catalog=[]) {
     });
     return [name,merged];
   }));
-  result.order=[...(input.order||ORDER)];
-  if((input.version||1)<4){result.order=result.order.filter(n=>ORDER.includes(n));const at=Math.max(0,result.order.indexOf("foot")+1);for(const n of ["anything","hair"])if(!result.order.includes(n))result.order.splice(at,0,n);}
+  // A running server can still be serving the previous processor set after an extension update.
+  const builtins = Array.isArray(defaults.order) ? defaults.order : ORDER;
+  result.order=[...(input.order||builtins)];
+  if((input.version||1)<4){result.order=result.order.filter(n=>builtins.includes(n));const at=Math.max(0,result.order.indexOf("foot")+1);for(const n of ["anything","hair"])if(!result.order.includes(n))result.order.splice(at,0,n);}
+  if (builtins.includes("denoiser") && !result.order.includes("denoiser") && result.order.includes("anything")) {
+    result.order.splice(result.order.indexOf("anything") + 1, 0, "denoiser");
+  }
   if (!Object.hasOwn(input, "highlights_shadows") && !result.order.includes("highlights_shadows") && result.order.includes("gamma")) {
     result.order.splice(result.order.indexOf("gamma") + 1, 0, "highlights_shadows");
   }
@@ -198,7 +204,7 @@ export function restore(value, defaults, catalog=[]) {
     }
   }
   for (const [target, fallback, saved] of [
-    ...REALISM.map(kind => [result[kind], defaults[kind], input[kind]]),
+    ...["denoiser", ...REALISM].map(kind => [result[kind], defaults[kind], input[kind]]),
     ...Object.values(result.passes).map(pass => [pass.settings, defaults[pass.type], pass.settings]),
   ]) {
     if (!target || !fallback?.region_masks) continue;
@@ -207,9 +213,9 @@ export function restore(value, defaults, catalog=[]) {
     ]));
     delete target.mask_feather;
   }
-  const expected=[...ORDER,...Object.keys(result.extra_detailers),...Object.keys(result.passes)];
+  const expected=[...builtins,...Object.keys(result.extra_detailers),...Object.keys(result.passes)];
   if(result.order.length!==expected.length||new Set(result.order).size!==expected.length||result.order.some(n=>!expected.includes(n)))throw new Error("Invalid processor order");
-  result.visible={...Object.fromEntries(ORDER.map(n=>[n,(!ADVANCED.includes(n)&&!SR.includes(n))])),...Object.fromEntries(Object.keys(result.extra_detailers).map(n=>[n,false])),...input.visible};
+  result.visible={...Object.fromEntries(builtins.map(n=>[n,(n!=="denoiser"&&!ADVANCED.includes(n)&&!SR.includes(n))])),...Object.fromEntries(Object.keys(result.extra_detailers).map(n=>[n,false])),...input.visible};
   if((input.version||1)<3&&input.realism?.enabled===false)for(const n of LEGACY_REALISM)if(result[n])result[n].enabled=false;
   for(const n of expected){const target=stage(result,n);if(!result.visible[n]&&target)target.enabled=false;}
   for(const n of detailerNames(result)){
@@ -236,7 +242,7 @@ export function restore(value, defaults, catalog=[]) {
 }
 export function serialize(state) { return JSON.stringify(state); }
 export function rows(state) {
-  return (state.order||ORDER).filter(n=>state.visible?.[n]??(!ADVANCED.includes(n)&&!SR.includes(n)));
+  return (state.order||ORDER).filter(n=>state.visible?.[n]??(n!=="denoiser"&&!ADVANCED.includes(n)&&!SR.includes(n)));
 }
 // ComfyUI reserves widget padding inside the requested height.
 export function bodyHeight(state) { return 36 * (rows(state).length + 1) + 132; }

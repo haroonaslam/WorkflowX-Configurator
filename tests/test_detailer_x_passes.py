@@ -28,7 +28,7 @@ def test_duplicate_roundtrip(kind):
     assert saved == config.normalize(saved)
     assert dx.stage_type(saved, key) == kind
     assert dx.stage_settings(saved, key) == state[kind]
-    assert (key in dx.all_detailers(saved)) == (kind in config.DETAILERS)
+    assert (key in dx.all_detailers(saved)) == (kind in config.SAMPLING_DETAILERS)
 
 
 def test_highlights_shadows_old_workflow_and_independent_signed_controls(monkeypatch):
@@ -465,3 +465,99 @@ def test_second_pass_dispatches_against_first_output(kind,monkeypatch):
     if kind in config.DETAILERS:
         assert [settings["prompt"] for _,settings in visits] == ["First repair","Second repair"]
         assert [item["id"] for item in masks["stages"]] == [kind,key]
+
+
+def test_denoiser_migration_and_mask_settings():
+    old = copy.deepcopy(config.DEFAULTS)
+    del old["denoiser"], old["visible"]["denoiser"]
+    old["order"].remove("denoiser")
+    state = config.normalize(old)
+    assert not state["visible"]["denoiser"] and not state["denoiser"]["enabled"]
+    assert state["denoiser"]["apply_to"] == "Whole image"
+    assert [name for name in state["order"] if name != "denoiser"] == old["order"]
+    state["denoiser"]["region_masks"]["Face"]["detector_size"] = 512
+    assert config.normalize(state)["denoiser"]["region_masks"]["Subject"]["detector_size"] == 640
+    state["denoiser"]["apply_to"] = "Skin"
+    with pytest.raises(ValueError, match="apply_to"):
+        config.normalize(state)
+
+
+@pytest.mark.parametrize("region", ["Whole image", "Face", "Subject", "Background"])
+@pytest.mark.parametrize("noise", [False, True])
+def test_denoiser_full_frame(monkeypatch, region, noise):
+    from types import SimpleNamespace as NS
+    from detailer_x.entry import compact_latest
+
+    state = copy.deepcopy(config.DEFAULTS)
+    for name in state["order"]:
+        state[name]["enabled"] = False
+    state["visible"]["denoiser"] = True
+    settings = state["denoiser"]
+    settings.update(enabled=True, apply_to=region, noise_mask=noise, noise_mask_feather=0,
+                    tiled_encode=noise, tiled_decode=noise, blend_strength=50, cycle=2)
+    image = torch.zeros(2, 17, 21, 4)
+    image[..., 3] = torch.rand_like(image[..., 3])
+    mask = torch.zeros(17, 21)
+    mask[:, :10] = 1
+    whole = region == "Whole image"
+    selected = torch.ones_like(mask) if whole else 1 - mask if region == "Background" else mask
+    predictions = iter([NS(masks=None), NS(masks=NS(data=mask[None]))])
+    def load(selected_region):
+        assert selected_region == region and not whole
+        return lambda *a, **kw: [next(predictions)], 0, region
+    def resolve(path, category):
+        assert not whole and category == "ultralytics" and path == regions.region_detector(region)
+        return path
+    monkeypatch.setattr(dx.assets, "resolve", resolve)
+    monkeypatch.setattr(dx.assets, "signature", lambda path: path)
+    monkeypatch.setattr(regions, "load_region_detector", load)
+    monkeypatch.setattr(processing, "cancelled", lambda: None)
+    monkeypatch.setattr(dx, "model_signature", lambda *args: None)
+    messages = []
+    monkeypatch.setattr(dx, "status", lambda *args: messages.append(args[-1]))
+    class Codec:
+        def encode(self, vae, pixels, *tiles):
+            assert tiles == ((512,) if noise else ())
+            assert pixels.shape == (1, 24, 24, 3)
+            return (dict(samples=pixels),)
+        def decode(self, vae, latent, size):
+            assert noise and size == 512
+            return (latent["samples"],)
+    monkeypatch.setitem(sys.modules, "nodes", NS(VAEEncode=Codec, VAEEncodeTiled=Codec, VAEDecodeTiled=Codec))
+    monkeypatch.setitem(sys.modules, "comfy", NS(model_management=NS()))
+    monkeypatch.setitem(sys.modules, "comfy.model_management", sys.modules["comfy"].model_management)
+    seeds = []
+    def sample(model, seed, s, pos, neg, latent):
+        seeds.append(seed)
+        assert ("noise_mask" in latent) == (noise and not whole)
+        if "noise_mask" in latent:
+            assert torch.equal(latent["noise_mask"][0, :17, :21], selected)
+        return dict(latent, samples=torch.ones_like(latent["samples"]))
+    monkeypatch.setattr(processing, "sample_crop", sample)
+    inputs = dict(model=None, clip=None, vae=NS(decode=lambda pixels: pixels), positive=[], negative=[], image=image)
+    node = dx.DetailerX()
+    result = node.process(**inputs, settings=state)
+    final = result[0]
+    assert final.shape == image.shape and torch.equal(final[..., 3], image[..., 3])
+    assert torch.equal(final[1, ..., 0], selected * .5)
+    assert len(seeds) == (4 if whole else 2)
+    if not whole:
+        assert torch.equal(final[0], image[0]) and "skipped" in messages[-1]
+    assert node.process(**inputs, settings=state)[1]["stages"][-1]["state"] == "cached"
+    latest = compact_latest(result)
+    settings["detail_only"] = True
+    repeated = node.process_selective(inputs, state, "denoiser", "output", "reuse", latest)
+    expected = processing.transfer_detail(final[1, ..., :3], torch.ones_like(final[1, ..., :3]), 3, 80)
+    assert torch.allclose(repeated[0][1, ..., :3], final[1, ..., :3].lerp(expected, selected[..., None] * .6))
+
+
+def test_denoiser_settings_with_previous_order():
+    state = copy.deepcopy(config.DEFAULTS)
+    state["visible"]["denoiser"] = True
+    state["denoiser"].update(enabled=True, denoise=.23)
+    state["order"].remove("denoiser")
+    state["order"].reverse()
+    saved = config.normalize(state)
+    assert saved["denoiser"] == state["denoiser"]
+    assert [key for key in saved["order"] if key != "denoiser"] == state["order"]
+    assert config.normalize(saved) == saved

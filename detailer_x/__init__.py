@@ -5,7 +5,7 @@ import logging
 import secrets
 import threading
 import time
-from .config import SR, DEFAULTS, DETAILERS, RANGES, CHOICES, normalize, effective_sam, stage_settings, stage_type, REALISM
+from .config import SR, DEFAULTS, SAMPLING_DETAILERS, RANGES, CHOICES, normalize, effective_sam, stage_settings, stage_type, REALISM
 from .regions import finish, region_detector
 from .advanced_config import DEBAND_MODEL, DEBAND_SOURCE, restoration_bypassed
 from . import assets
@@ -70,6 +70,7 @@ class DetailerX:
         original=image.clone()
         started=time.monotonic()
         reused=0
+        skipped=[]
         status(unique_id,"prepare","processing",0,0,"Checking assets and input fingerprints")
         warning=presets.mismatch(model,s["preset"]["family"])
         if warning:
@@ -157,6 +158,8 @@ class DetailerX:
                             raise
                         status(unique_id,name,"failed",index+1,len(stages),str(exc))
                         raise RuntimeError(f"DetailerX {name}: {exc}") from exc
+                if kind == "denoiser":
+                    skipped.extend(mask_debug.get("skipped", []))
                 previous=key
                 processor_images.append(dict(id=name,name=label,state=stage_state,image=image))
                 if has_masks:
@@ -164,7 +167,7 @@ class DetailerX:
             else:
                 status(unique_id,name,"bypassed",index+1,len(stages))
         final=image.clone()
-        status(unique_id,"complete","complete",len(stages),len(stages),f"{time.monotonic()-started:.1f}s total · {reused} cached stage(s) reused")
+        status(unique_id,"complete","complete",len(stages),len(stages),f"{time.monotonic()-started:.1f}s total · {reused} cached stage(s) reused" + _skip_summary(skipped))
         from .preview import make_bundle
         from .masks import make_mask_bundle
         return final,make_bundle(original,processor_images),make_mask_bundle(mask_items)
@@ -200,7 +203,9 @@ class DetailerX:
 
         reuse=None;fallback=False
         if stage_name in details and source=="output" and mask_mode=="reuse":
-            reuse=(latest or {}).get("masks",{}).get(stage_name,{}).get("masks",{}).get("blend")
+            retained = (latest or {}).get("masks", {}).get(stage_name, {})
+            if kind != "denoiser" or retained.get("classes") == [stage["apply_to"]]:
+                reuse = retained.get("masks", {}).get("blend")
             fallback=reuse is None
         isolated=normalize(s)
         for name in isolated["order"]:stage_settings(isolated,name)["enabled"]=name==stage_name
@@ -234,7 +239,8 @@ class DetailerX:
         label=s["passes"][stage_name]["label"] if stage_name in s["passes"] else stage_label(stage_name,stage)
         processor=make_bundle(base,[dict(id=stage_name,name=label,state=f"selective · {action}",image=result)])
         masks=make_mask_bundle([dict(id=stage_name,name=label,state=f"selective · {action}",input=base,debug=debug)]) if stage_name in details or regional else make_mask_bundle()
-        status(unique_id,"complete","complete",1,1,f"Selective refinement finished · {label} · {result.shape[2]}×{result.shape[1]}")
+        skipped = debug.get("skipped", []) if kind == "denoiser" else []
+        status(unique_id,"complete","complete",1,1,f"Selective refinement finished · {label} · {result.shape[2]}×{result.shape[1]}" + _skip_summary(skipped))
         return result.clone(),processor,masks
 
 def empty_mask_debug(image,stage,shared,reason):
@@ -254,7 +260,14 @@ def compact_mask_debug(debug):
     return result
 
 def all_detailers(s):
-    return tuple(name for name in s["order"] if stage_type(s, name) in DETAILERS)
+    return tuple(name for name in s["order"] if stage_type(s, name) in SAMPLING_DETAILERS)
+
+def _skip_summary(messages):
+    if not messages:
+        return ""
+    more = f" (+{len(messages)-1} more)" if len(messages) > 1 else ""
+    return " - " + messages[0] + more
+
 
 def sam3_inventory():
     try:
@@ -288,7 +301,7 @@ def asset_signatures(s):
             dependencies.append(("luts", cfg["lut"]))
         if kind == "neural_grain":
             dependencies.append(("neural_grain", "internal:neural_grain/grainnet.pt"))
-        if kind in REALISM and cfg["apply_to"] != "Whole image":
+        if (kind in REALISM or (kind == "denoiser" and cfg["denoise"])) and cfg["apply_to"] != "Whole image":
             dependencies.append(("ultralytics", region_detector(cfg["apply_to"])))
         if dependencies:
             try:
@@ -302,6 +315,8 @@ def asset_signatures(s):
     for stage in (key for key in s["order"] if key in details or stage_type(s,key)=="upscaler"):
         cfg=stage_settings(s,stage)
         if not cfg["enabled"] or (stage in details and cfg["denoise"] == 0):
+            continue
+        if stage_type(s, stage) == "denoiser":
             continue
         if stage_type(s, stage) == "upscaler" and cfg.get("upscale_strength", 100) == 0:
             continue

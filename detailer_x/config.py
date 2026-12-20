@@ -7,11 +7,12 @@ from .advanced_config import ADVANCED, RESTORATION_PASSES, CHOICES as ADV_CHOICE
 
 OUTPUT_DETAILERS = ("face", "breast", "pussy", "hand", "foot")
 DETAILERS = (*OUTPUT_DETAILERS, "hair", "anything")
+SAMPLING_DETAILERS = (*DETAILERS, "denoiser")
 LEGACY_REALISM = ("brightness", "grain", "hsv", "levels", "sharpen")
 REALISM = (*LEGACY_REALISM[:-1], *RESTORATION_PASSES, LEGACY_REALISM[-1],
            *(kind for kind in ADVANCED if kind not in RESTORATION_PASSES))
 SR = ("kandinsky", "seedvr2")
-ORDER = ("upscaler", *SR, *DETAILERS, *REALISM, "dlss5")
+ORDER = ("upscaler", *SR, *SAMPLING_DETAILERS, *REALISM, "dlss5")
 DLSS_MODES = ["1x (DLAA / native)", "1.5x (Quality)", "1.724x (Balanced)", "2x (Performance)", "3x (Ultra Performance)", "1K", "2K", "4K", "8K"]
 
 BASE_DETAILER = dict(enabled=True, guide_size=1024, guide_size_for=False, max_size=1024,
@@ -29,7 +30,7 @@ BASE_DETAILER = dict(enabled=True, guide_size=1024, guide_size_for=False, max_si
 
 DEFAULTS = {
     "version": 9, "cache_epoch": 0, "ui": {}, "extra_detailers": {}, "passes": {},
-    "order": list(ORDER), "visible": {name: name not in ADVANCED and name not in SR for name in ORDER},
+    "order": list(ORDER), "visible": {name: name not in ADVANCED and name not in SR and name != "denoiser" for name in ORDER},
     "entry": {"pause": False, "skip": False, "pause_minutes": 5.0, "wait_indefinitely": False},
     "global_seed": {"enabled": False, "mode": "fixed", "seed": 703203187737355},
     "global_prompts": {"enabled": True, "positive": "", "negative": ""},
@@ -76,6 +77,17 @@ DEFAULTS["breast"].update(class_ids=[0,1],class_labels=["breast_pair","breast_si
 MASK_REGIONS = ("Subject", "Skin", "Background")
 MASK_DEFAULTS = dict(detector_size=640, confidence=0.25, iou=0.70, grow=0, feather=0)
 MASK_LIMITS = dict(detector_size=(32, 2048), confidence=(0, 1), iou=(0, 1), grow=(-100, 100), feather=(0, math.inf))
+DENOISER_REGIONS = ("Face", "Subject", "Background")
+DEFAULTS["denoiser"] = {
+    key: BASE_DETAILER[key] for key in (
+        "seed", "seed_mode", "steps", "cfg", "sampler_name", "scheduler", "guidance_mode", "guidance",
+        "prompt", "negative_prompt", "negative_prompt_mode", "cycle", "noise_mask", "noise_mask_feather",
+        "tiled_encode", "tiled_decode", "blend_strength", "detail_only", "detail_strength", "detail_radius",
+        "edge_protection",
+    )
+}
+DEFAULTS["denoiser"].update(enabled=False, denoise=0.10, prompt_mode="incoming", apply_to="Whole image",
+                            region_masks={region: MASK_DEFAULTS.copy() for region in DENOISER_REGIONS})
 for name in REALISM:
     DEFAULTS[name].update(apply_to="Whole image",
                           region_masks={region: MASK_DEFAULTS.copy() for region in MASK_REGIONS})
@@ -128,6 +140,8 @@ CHOICES.update(ADV_CHOICES)
 RANGES.update(ADV_RANGES)
 
 def choices_for(section, key):
+    if section == "denoiser" and key == "apply_to":
+        return ["Whole image", *DENOISER_REGIONS]
     if section == "grain" and key == "seed_mode":
         return ["time", "fixed"]
     if section == "sam" and key == "backend": return CHOICES["backend_sam"]
@@ -296,6 +310,9 @@ def normalize(value, _preset=True):
         insert=order.index('foot')+1 if 'foot' in order else len(order)
         for name in reversed(('hair','anything')):
             if name not in order: order.insert(insert,name)
+    if isinstance(order, list) and "denoiser" not in order and "anything" in order:
+        at = order.index("anything") + 1
+        order = order[:at] + ["denoiser"] + order[at:]
     if isinstance(order, list) and "highlights_shadows" not in value and "highlights_shadows" not in order and "gamma" in order:
         at = order.index("gamma") + 1
         order = order[:at] + ["highlights_shadows"] + order[at:]
@@ -352,6 +369,8 @@ def normalize(value, _preset=True):
 
 def effective_sam(settings,stage):
     """Resolve an immutable SAM snapshot for one detailer."""
+    if "apply_to" in stage:
+        return {"enabled": False}
     strategy=stage.get("sam_strategy","inherit")
     if strategy=="detector_only":
         value=copy.deepcopy(settings["sam"]);value["enabled"]=False;value["source"]="detector_only"

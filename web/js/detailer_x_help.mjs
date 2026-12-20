@@ -147,6 +147,17 @@ const colors = {
   none:"Keep the model’s colors without matching the original.",
 };
 export function helpText(section,key,value) {
+  if(section==="denoiser"){
+    const tips={
+      denoise:"Start at 0.05 to 0.15 for gentle cleanup. Higher values can change shapes and faces. Set 0 to skip.",
+      noise_mask:"Keep on to denoise only the selected area. Turn off to denoise the whole frame and blend back only the selection.",
+      noise_mask_feather:"Try 5 to 20 px for softer transitions during denoising. Use the mask gear to soften the final blend.",
+      tiled_encode:"Turn on if a large image uses too much memory before sampling.",
+      tiled_decode:"Turn on if a large image uses too much memory after sampling.",
+      cycle:"Start with 1 pass. Each extra pass can change more of the image."
+    };
+    if(tips[key])return tips[key];
+  }
   if(section==="seedvr2" && key==="color_correction")return colors[value]||HELP.color_correction;
   if(section==="seedvr2" && seedHelp[key])return seedHelp[key];
   if(section==="kandinsky" && key==="creativity")return "Start at 2 for subtle changes or 6 for stronger skin and hair texture. Higher values can invent pores and small marks.";

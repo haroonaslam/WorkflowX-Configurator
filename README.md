@@ -6,6 +6,11 @@ WorkflowX is a production toolkit for building, configuring, editing, organizing
 
 WorkflowX provides up to 73 user-facing backend nodes, along with XFlows, XPrompts, XNodes, and canvas controls. Available nodes depend on the installed ComfyUI APIs and feature dependencies.
 
+## Latest changes
+
+- [DetailerX Image Denoiser](docs/detailer_x.md#image-denoiser) can refine the whole frame, faces, people or the background at the current image size. Whole image skips detection. All four modes work without SAM.
+- [Workflow loading fix](docs/detailer_x.md#loading-older-workflows) restores the missing Image Denoiser entry in older processor orders while keeping the other rows in their saved sequence.
+
 ## What's new in 2.1.21
 
 - **DetailerX** adds optional Kandinsky ImageSR 2.0 and SeedVR2 processors, regional mask controls and signed Highlights / Shadows adjustments. [Configure restoration](docs/detailer_x.md).
@@ -436,11 +441,13 @@ Use **Node Settings → Detailers** to duplicate a processor pass or edit detect
 
 **Node IDs / category:** `WorkflowX_DetailerX`, `WorkflowX_DetailerXPreview`, `WorkflowX_DetailerXMasks` · `WorkflowX/Image`
 
+To try **Image Denoiser**, open **Node Settings → Detailers → Visible processors**, show the row, click **Apply** and enable it. Start with **Whole image** and **Denoise 0.10**. Open **Region / Blend** in the row gear to limit changes to **Face**, **Subject** or **Background**, or to transfer only fine detail. [Settings and model requirements](docs/detailer_x.md#image-denoiser)
+
 To try **Kandinsky ImageSR** or **SeedVR2**, open **Settings → Detailers → Visible processors**, show the processor and enable its row. Both start hidden and disabled. They reuse installed models and download missing files on first use. No separate upscaler nodes are required. Leave the scale at 1× to keep the input dimensions.
 
-DetailerX runs an ordered, draggable chain of upscaling, class-aware SAM detailers, realism processors, and DLSS5. It accepts MODEL, VAE, CLIP, positive/negative CONDITIONING, and IMAGE, then returns `final_image`, structured `processor_images`, and `detailer_masks`. Global SAM is the inherited default; each detailer can use its detector directly or override SAM1, SAM2.1, or SAM3. SAM3 includes BBox-controlled crop isolation for concept guidance inside each detector box. Repeatable custom detailers support detector-free, fully text-guided SAM3 concepts. Connect `processor_images` to DetailerX Preview and `detailer_masks` to DetailerX Masks to inspect cumulative stages and detector, raw SAM, and final masks. The [DetailerX guide](docs/detailer_x.md) covers global prompts, stage reruns, and DLAA reconstruction.
+DetailerX runs an ordered, draggable chain of upscaling, class-aware SAM detailers, realism processors, and DLSS5. It accepts MODEL, VAE, CLIP, positive/negative CONDITIONING, and IMAGE, then returns `final_image`, structured `processor_images`, and `detailer_masks`. Global SAM is the inherited default; each crop detailer can use its detector directly or override SAM1, SAM2.1, or SAM3. SAM3 includes BBox-controlled crop isolation for concept guidance inside each detector box. Repeatable custom detailers support detector-free, fully text-guided SAM3 concepts. Connect `processor_images` to DetailerX Preview and `detailer_masks` to DetailerX Masks to inspect cumulative stages and detector, raw SAM, and final masks. The [DetailerX guide](docs/detailer_x.md) covers global prompts, stage reruns, and DLAA reconstruction.
 
-To refine skin, hair or other fine textures, open a detailer's gear and turn on **Region / Inpaint → Detail-only blending**. Each pass starts with this option off. Turning it off restores the saved **Blend Strength**. [Detail-only blending and suggested settings](docs/detailer_x.md#detail-only-blending)
+To refine skin, hair or other fine textures, open a crop detailer's gear and turn on **Region / Inpaint → Detail-only blending**. Each pass starts with this option off. Turning it off restores the saved **Blend Strength**. [Detail-only blending and suggested settings](docs/detailer_x.md#detail-only-blending)
 
 During processing, **■ Cancel run** stops the current ComfyUI job at the next interruption point, including any remaining downstream steps. Other queued jobs stay in the queue. While paused, **✕** passes the original image downstream. [Entry controls and reruns](docs/detailer_x.md#entry-controls-and-reruns)
 

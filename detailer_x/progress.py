@@ -31,7 +31,7 @@ LABELS = dict(upscaler="Upscaler", kandinsky="Kandinsky ImageSR", seedvr2="SeedV
               brightness="Realism: brightness / contrast / saturation", grain="Realism: grain",
               hsv="Realism: HSV", levels="Realism: levels", sharpen="Realism: Lucy sharpen",
               dlss5="DLSS5", prepare="Preparing", complete="Complete", preset="Preset warning")
-LABELS.update(rgb="RGB", gamma="Gamma", highlights_shadows="Highlights / Shadows", color_balance="Color Balance", temperature="Kelvin White Balance",
+LABELS.update(denoiser="Image Denoiser", rgb="RGB", gamma="Gamma", highlights_shadows="Highlights / Shadows", color_balance="Color Balance", temperature="Kelvin White Balance",
               lens="Lens Optic Axis", pixel_perturb="Pixel Perturb", neural_grain="Neural Grain",
               lut="LUT", camera="Camera Simulator", compression="Multi-Compression")
 

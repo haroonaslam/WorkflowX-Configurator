@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { DETAILERS, REALISM, ORDER, applyVisibility, moveVisible, LABELS, MIN_WIDTH, PRESET_FIELDS, DETAILER_GEAR_TABS, presetValues, modified, applyPreset, customPreset, helpText, restore, serialize, rows, bodyHeight, minimumSize,profileStages,stageType,duplicatePass,defaultPassOrder,detailerNames,isDetailer,stage,labelFor,stageDescription,reconcileOutputSlots } from "./detailer_x_state.mjs?v=35";
+import { DETAILERS, REALISM, ORDER, applyVisibility, moveVisible, LABELS, MIN_WIDTH, PRESET_FIELDS, DETAILER_GEAR_TABS, presetValues, modified, applyPreset, customPreset, helpText, restore, serialize, rows, bodyHeight, minimumSize,profileStages,stageType,duplicatePass,defaultPassOrder,detailerNames,isDetailer,stage,labelFor,stageDescription,reconcileOutputSlots } from "./detailer_x_state.mjs?v=37";
 
 const TYPE="WorkflowX_DetailerX";
 let metadata;
@@ -318,14 +318,14 @@ async function selectiveRun(node,stageName,source,maskMode){
   }finally{x.entryPending=false;updateEntry(node);}
 }
 function selectiveMenu(node,stageName,anchor){
-  const x=node._dx,detailer=isDetailer(x.state,stageName),label=labelFor(x.state,stageName);
+  const x=node._dx,detailer=isDetailer(x.state,stageName)||(stageType(x.state,stageName)==="denoiser"&&stage(x.state,stageName).apply_to!=="Whole image"),label=labelFor(x.state,stageName);
   if(activeRefineAnchor===anchor){dismissRefineMenu();return;}
   dismissRefineMenu();dismissTooltip();
   const menu=el("div","dx-refine-menu");menu.setAttribute("role","menu");menu.setAttribute("aria-label",`Refine ${label}`);menu.tabIndex=-1;
   const choices=detailer?[
     ["Refine Original","original","remask","Run this detailer alone against the original DetailerX input and detect its regions normally."],
     ["Refine Output — Reuse Mask","output","reuse","Run against the latest output using this detailer's previous final blend mask. If unavailable, DetailerX remasks automatically."],
-    ["Refine Output — Remask","output","remask","Run detection and SAM again against the latest output, then apply only this detailer."],
+    ["Refine Output — Remask","output","remask","Find the selected region again on the latest output using the current mask settings, then run only this detailer."],
   ]:[
     ["Refine Original","original","remask","Run only this processor against the original DetailerX input."],
     ["Refine Output","output","remask","Run only this processor against the latest completed or selectively refined DetailerX output."],
@@ -639,7 +639,7 @@ function nodeSettings(node){
         const label=labelFor(state,processor);
         input.type="checkbox";input.checked=Boolean(visible[processor]);
         input.setAttribute("aria-label",`Show ${label}`);
-        if(["kandinsky","seedvr2"].includes(stageType(state,processor))){
+        if(["kandinsky","seedvr2","denoiser"].includes(stageType(state,processor))){
           const tip=stageDescription(state,processor)+" Showing the row leaves it off until you enable it.";
           help(input,tip);help(visibility,tip);
         }
@@ -715,7 +715,7 @@ function dragHandle(node,name,row){
   row.addEventListener("drop",e=>{if(!x.dragStage)return;e.preventDefault();e.stopPropagation();const source=x.dragStage;x.dragStage=null;moveVisible(x.state,source,name);persist(node);render(node);});
   return handle;
 }
-function optionsFor(section,key){if(key==="sampler_name")return metadata.samplers;if(key==="scheduler")return metadata.schedulers;if(section==="grain"&&key==="seed_mode")return ["time","fixed"];if(section==="global_seed"&&key==="mode")return ["fixed","random"];if(section==="sam"&&key==="backend")return ["sam1","sam2.1","sam3.1"];return metadata.choices[key];}
+function optionsFor(section,key){if(section==="denoiser"&&key==="apply_to")return ["Whole image","Face","Subject","Background"];if(key==="sampler_name")return metadata.samplers;if(key==="scheduler")return metadata.schedulers;if(section==="grain"&&key==="seed_mode")return ["time","fixed"];if(section==="global_seed"&&key==="mode")return ["fixed","random"];if(section==="sam"&&key==="backend")return ["sam1","sam2.1","sam3.1"];return metadata.choices[key];}
 function optionLabel(key,value){
   const labels={
     sam_strategy:{inherit:"Inherit global SAM",detector_only:"Detector only",override:"Override SAM"},
@@ -876,8 +876,8 @@ function maskGear(draft, region, trigger) {
 
 function gear(node,section){
   const kind=stageType(node._dx.state,section),pass=node._dx.state.passes?.[section];
-  const source=stage(node._dx.state,section),draft=structuredClone(source),detailer=isDetailer(node._dx.state,section);
-  const label=labelFor(node._dx.state,section),{d,form,body,footer}=dialog(`${label} settings`,detailer?"Configure detection, masking and enhancement. Global SAM is the inherited default; this detailer may use detector-only masking or a complete override.":"Changes apply to this processor when you choose Apply.");
+  const source=stage(node._dx.state,section),draft=structuredClone(source),detailer=kind==="denoiser"||isDetailer(node._dx.state,section);
+  const label=labelFor(node._dx.state,section),{d,form,body,footer}=dialog(`${label} settings`,kind==="denoiser"?"Refine at the current image size. Choose where to apply changes in Region / Blend.":detailer?"Configure detection, masking and enhancement. Global SAM is the inherited default; this detailer may use detector-only masking or a complete override.":"Changes apply to this processor when you choose Apply.");
   const effectiveBackend=()=>draft.sam_strategy==="detector_only"||draft.sam_strategy==="inherit"&&!node._dx.state.sam.enabled?null:draft.sam_strategy==="override"?draft.sam_override.backend:node._dx.state.sam.backend;
   function samPanel(target){
     const box=el("fieldset"),legend=el("legend","","Masking strategy");box.append(legend,field(kind,"sam_strategy",draft,()=>populate()));
@@ -936,26 +936,40 @@ function gear(node,section){
     target.append(field(kind,key,draft,key==="detector"?()=>populate():undefined));
   }
   function detailerEditor(){
+    const groups = kind==="denoiser" ? DETAILER_GEAR_TABS.filter(tab=>tab.id!=="sam").map(tab=>
+      tab.id==="region" ? {...tab,label:"Region / Blend"} : tab) : DETAILER_GEAR_TABS;
     const tabs=el("div","dx-tabs"),panel=el("section","dx-tab-panel"),buttons={};
     const safe=String(section).replace(/[^a-z0-9_-]/gi,"-");tabs.setAttribute("role","tablist");tabs.setAttribute("aria-label",`${label} setting groups`);
     panel.id=`dx-detailer-panel-${safe}-${node.id}`;panel.setAttribute("role","tabpanel");
     node._dx.detailerSettingsTabs??={};
     function show(id,focus=false){
-      const selected=DETAILER_GEAR_TABS.some(tab=>tab.id===id)?id:"prompt";node._dx.detailerSettingsTabs[section]=selected;
-      for(const tab of DETAILER_GEAR_TABS){const active=tab.id===selected;buttons[tab.id].setAttribute("aria-selected",String(active));buttons[tab.id].tabIndex=active?0:-1;}
+      const selected=groups.some(tab=>tab.id===id)?id:kind==="denoiser"?"region":"prompt";node._dx.detailerSettingsTabs[section]=selected;
+      for(const tab of groups){const active=tab.id===selected;buttons[tab.id].setAttribute("aria-selected",String(active));buttons[tab.id].tabIndex=active?0:-1;}
       panel.replaceChildren();panel.setAttribute("aria-labelledby",buttons[selected].id);
       if(selected==="prompt"&&Number(draft.cfg)===1)panel.append(el("p","dx-section-note","CFG is 1, so positive conditioning remains active but all incoming and local negative conditioning is currently ignored by sampling."));
       if(selected==="sampling"&&node._dx.state.global_seed?.enabled&&Object.hasOwn(draft,"seed"))panel.append(el("p","dx-section-note",`Global seed override is active (${node._dx.state.global_seed.mode}). Local seed values are retained but are not currently used.`));
       if(selected==="sam")samPanel(panel);
-      const definition=DETAILER_GEAR_TABS.find(tab=>tab.id===selected);for(const key of definition.keys)appendDetailerField(panel,key);
+      if(selected==="region" && kind==="denoiser"){
+        regionSelector(panel,()=>show("region"));
+        blendGroup(panel);
+        if(draft.apply_to!=="Whole image"){
+          appendDetailerField(panel,"noise_mask");
+          appendDetailerField(panel,"noise_mask_feather");
+        }
+        appendDetailerField(panel,"tiled_encode");
+        appendDetailerField(panel,"tiled_decode");
+        if(focus)buttons[selected].focus();
+        return;
+      }
+      const definition=groups.find(tab=>tab.id===selected);for(const key of definition.keys)appendDetailerField(panel,key);
       if(selected==="region"){
         const extra=Object.keys(draft).filter(key=>!detailerKnown.has(key)&&!detailerInternal.has(key)&&!key.startsWith("sam3_"));
         if(extra.length){const box=el("fieldset"),legend=el("legend","","Additional");box.append(legend);for(const key of extra)appendDetailerField(box,key);panel.append(box);}
       }
       if(focus)buttons[selected].focus();
     }
-    for(const tab of DETAILER_GEAR_TABS){const control=button(tab.label,()=>show(tab.id));control.id=`dx-detailer-tab-${safe}-${tab.id}-${node.id}`;control.setAttribute("role","tab");control.setAttribute("aria-controls",panel.id);buttons[tab.id]=control;tabs.append(control);}
-    tabs.addEventListener("keydown",event=>{const current=node._dx.detailerSettingsTabs[section],index=DETAILER_GEAR_TABS.findIndex(tab=>tab.id===current);let next;if(event.key==="ArrowRight")next=(index+1)%DETAILER_GEAR_TABS.length;else if(event.key==="ArrowLeft")next=(index-1+DETAILER_GEAR_TABS.length)%DETAILER_GEAR_TABS.length;else if(event.key==="Home")next=0;else if(event.key==="End")next=DETAILER_GEAR_TABS.length-1;else return;event.preventDefault();show(DETAILER_GEAR_TABS[next].id,true);});
+    for(const tab of groups){const control=button(tab.label,()=>show(tab.id));control.id=`dx-detailer-tab-${safe}-${tab.id}-${node.id}`;control.setAttribute("role","tab");control.setAttribute("aria-controls",panel.id);buttons[tab.id]=control;tabs.append(control);}
+    tabs.addEventListener("keydown",event=>{const current=node._dx.detailerSettingsTabs[section],index=groups.findIndex(tab=>tab.id===current);let next;if(event.key==="ArrowRight")next=(index+1)%groups.length;else if(event.key==="ArrowLeft")next=(index-1+groups.length)%groups.length;else if(event.key==="Home")next=0;else if(event.key==="End")next=groups.length-1;else return;event.preventDefault();show(groups[next].id,true);});
     body.append(tabs,panel);show(node._dx.detailerSettingsTabs[section]);
   }
   function populate(){body.replaceChildren();if(detailer){detailerEditor();return;}if(node._dx.state.global_seed?.enabled&&Object.hasOwn(draft,"seed"))body.append(el("p","dx-help",`Global seed override is active (${node._dx.state.global_seed.mode}). Local seed values are retained but are not currently used.`));for(const key of Object.keys(draft)){if(key==="apply_to"||key==="region_masks"||key==="enabled"||key==="label"||key==="catalog_id"||key==="class_labels"||key==="sam_strategy"||key==="sam_override"||key.startsWith("sam3_")||key==="mask_concept"||(kind==="dlss5"&&(key==="detail"||key==="color")))continue;if(kind==="dlss5"&&key==="enable_dlaa_reconstruction"&&!String(draft.upscaling_mode).startsWith("1x"))continue;if(key==="class_ids"){body.append(classSelector(draft));continue;}const refresh=kind==="dlss5"&&["upscaling_mode","enable_dlaa_reconstruction"].includes(key)?()=>populate():key==="detector"?()=>populate():undefined;const row=field(kind,key,draft,refresh);if(kind==="dlss5"&&key==="model_preset"&&String(draft.upscaling_mode).startsWith("1x")&&!draft.enable_dlaa_reconstruction){const control=row.querySelector("select,button,input");if(control)control.disabled=true;row.append(el("small","dx-help","Retained but inactive while 1x DLAA reconstruction is disabled."));}body.append(row);}if(kind==="dlss5"){const composite=el("fieldset"),legend=el("legend","","Post-composite");composite.append(legend,el("p","dx-section-note","These controls blend the completed DLSS result with the source after neural rendering. They are not additional DLSS model parameters."),field(kind,"detail",draft),field(kind,"color",draft));body.append(composite);}
@@ -968,11 +982,13 @@ function gear(node,section){
       const numeric=body.querySelector('input');selector.addEventListener('change',()=>{if(selector.value!=="custom"){draft.kelvin=Number(selector.value);numeric.value=draft.kelvin;}numeric.focus();});
       numeric.addEventListener('input',()=>selector.value='custom');body.prepend(selector);
     }
-    if(REALISM.includes(kind)){
+    if(REALISM.includes(kind))regionSelector(body);
+  }
+  function regionSelector(target, onChange){
       const fieldRow = field(kind, "apply_to", draft);
       const select = fieldRow.querySelector("select");
       select.setAttribute("aria-label", "Apply to");
-      const regionTip = "Choose which part of the image receives this effect. Background selects the area outside detected people.";
+      const regionTip = kind==="denoiser" ? "Whole image uses no mask. Face selects all detected faces. Subject selects people. Background selects the area around them." : "Choose which part of the image receives this effect. Background selects the area outside detected people.";
       help(select, regionTip);
       help(fieldRow.firstElementChild, regionTip);
       // Keep the gear outside the select's label so both are independent controls.
@@ -983,14 +999,14 @@ function gear(node,section){
         maskButton.disabled = draft.apply_to === "Whole image";
         const label = maskButton.disabled ? "Mask settings" : `${draft.apply_to} mask settings`;
         maskButton.setAttribute("aria-label", label);
-        help(maskButton, maskButton.disabled ? "Select Subject, Skin, or Background to adjust the mask." : `Adjust how the ${draft.apply_to.toLowerCase()} is selected and soften or move its edges.`);
+        help(maskButton, maskButton.disabled ? "Choose a region to adjust the mask." : `Adjust how the ${draft.apply_to.toLowerCase()} is selected and soften or move its edges.`);
       };
       select.addEventListener("change", updateGear);
       updateGear();
       controls.append(select, maskButton);
       row.append(fieldRow.firstElementChild, controls);
-      body.append(row);
-    }
+      if(onChange)select.addEventListener("change",onChange);
+      target.append(row);
   }
   populate();
   if(kind==="neural_grain"){
@@ -1035,8 +1051,8 @@ function render(node){
       input.addEventListener("input",()=>{if(input.checkValidity()){s.creativity=Number(input.value);persist(node);}});
       input.addEventListener("change",()=>{input.value=s.creativity;});
       wrap.append(help(el("span","","Creativity"),helpText("kandinsky","creativity")),input);row.append(wrap);
-    }else if(isDetailer(state,name)){
-      const wrap=el("label","dx-number"),input=el("input");input.type="number";Object.assign(input,{min:0,max:1,step:0.01,value:s.denoise});help(input,helpText(name,"denoise"));input.setAttribute("aria-label",`${label} denoise`);input.addEventListener("input",()=>{if(input.checkValidity()&&input.value!==""){s.denoise=Number(input.value);persist(node);}});input.addEventListener("change",()=>{if(!input.checkValidity()||input.value==="")input.value=s.denoise;});wrap.append(el("span","","Denoise"),input);row.append(wrap);
+    }else if(stageType(state,name)==="denoiser"||isDetailer(state,name)){
+      const wrap=el("label","dx-number"),input=el("input");input.type="number";Object.assign(input,{min:0,max:1,step:0.01,value:s.denoise});help(input,helpText(stageType(state,name),"denoise"));input.setAttribute("aria-label",`${label} denoise`);input.addEventListener("input",()=>{if(input.checkValidity()&&input.value!==""){s.denoise=Number(input.value);persist(node);}});input.addEventListener("change",()=>{if(!input.checkValidity()||input.value==="")input.value=s.denoise;});wrap.append(el("span","","Denoise"),input);row.append(wrap);
     }else if(stageType(state,name)==="dlss5"){
       const b=button(s.upscaling_mode,()=>searchable("DLSS5 upscaling mode",metadata.choices.upscaling_mode.map(v=>({id:v,label:v})),s.upscaling_mode,v=>{s.upscaling_mode=v;persist(node);render(node);}),"dx-model");help(b,helpText(name,"upscaling_mode"));row.append(b);
     }else row.append(el("span"));

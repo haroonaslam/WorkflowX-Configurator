@@ -484,10 +484,107 @@ def transfer_detail(original, refined, radius, protection):
     return (original + torch.from_numpy(delta)).clamp(0, 1)
 
 
-def detail(image, s, shared, model, clip, vae, positive, negative, return_debug=False, reuse_mask=None,
-           global_prompts=None, global_cache=None):
+def _sample_pixels(pixels, noise_mask, s, model, vae, pos, neg, seed, context):
     import nodes
     import comfy.model_management as mm
+    if s.get("inpaint_model") and noise_mask is not None:
+        pos,neg,latent = nodes.InpaintModelConditioning().encode(pos,neg,pixels,vae,noise_mask,noise_mask=True)
+    else:
+        latent = (nodes.VAEEncodeTiled().encode(vae,pixels,512)[0] if s["tiled_encode"] else nodes.VAEEncode().encode(vae,pixels)[0])
+        if noise_mask is not None:
+            latent["noise_mask"] = noise_mask
+    for cycle in range(s["cycle"]):
+        cancelled()
+        prefix(f"{context} · pass {cycle+1}/{s['cycle']}")
+        report(f"Sampling · {s['steps']} steps · CFG {s['cfg']:g} · denoise {s['denoise']:g}")
+        latent = sample_crop(model,seed+cycle,s,pos,neg,latent)
+    report("VAE decoding" + (" (tiled)" if s["tiled_decode"] else ""))
+    if s["tiled_decode"]:
+        decoded=nodes.VAEDecodeTiled().decode(vae,latent,512)[0]
+    else:
+        try:
+            decoded=vae.decode(latent["samples"])
+        except mm.OOM_EXCEPTION:
+            report("VAE memory limit — retrying tiled decode")
+            decoded=vae.decode_tiled(latent["samples"],tile_x=64,tile_y=64)
+    rgb=decoded_rgb(decoded)
+    if rgb.shape[0] != 1:
+        raise ValueError("VAE decoded an unexpected batch size for a single image")
+    return rgb
+
+
+def _denoise_frames(image, s, model, vae, positive, negative, reused):
+    from .regions import frame_mask, load_region_detector, region_detector
+    region = s["apply_to"]
+    whole = region == "Whole image"
+    debug = dict(detector=[], refined=[], blend=[], region_counts=[], processed_counts=[], messages=[],
+                 skipped=[], classes=[region], detector_model="" if whole else region_detector(region),
+                 backend="unmasked" if whole else "reused-mask" if reused is not None else "segmentation")
+    if not whole and reused is None:
+        cancelled()
+        detector, class_id, _ = load_region_detector(region)
+    height, width = image.shape[1:3]
+    stride = int(getattr(vae, "spacial_compression_encode", lambda: 8)())
+    pad = (0, -width % stride, 0, -height % stride)
+    strength = s["detail_strength" if s["detail_only"] else "blend_strength"] / 100
+    result = image.clone()
+    for index, frame in enumerate(image[..., :3]):
+        cancelled()
+        context = f"Image {index+1}/{len(image)}"
+        prefix(context)
+        if whole or reused is not None:
+            mask = torch.ones((height, width)) if whole else reused[index]
+            bitmap = (mask * 255).round().to(torch.uint8)
+            debug["detector"].append(bitmap)
+            debug["refined"].append(bitmap)
+            debug["region_counts"].append(int(mask.any()))
+        else:
+            report(f"Finding {region}")
+            found = frame_mask(detector, frame, class_id, region, diagnostics=debug, **s["region_masks"][region])
+            if found is None:
+                mask = torch.zeros((height, width))
+                zero = mask.to(torch.uint8)
+                debug["detector"].append(zero)
+                debug["refined"].append(zero)
+                debug["region_counts"].append(0)
+            else:
+                mask = found[..., 0]
+        debug["blend"].append(debug["refined"][-1] if whole or reused is not None else (mask * 255).round().to(torch.uint8))
+        if not mask.any():
+            reason = f"skipped {region} (no detection or empty mask)"
+            report(reason)
+            message = f"{context}: {reason}"
+            debug["skipped"].append(message)
+            debug["messages"].append(message)
+            debug["processed_counts"].append(0)
+            continue
+
+        # Pad only the bottom and right so VAE alignment never crops or shifts the frame.
+        pixels = frame[None]
+        if any(pad):
+            pixels = torch.nn.functional.pad(pixels.movedim(-1, 1), pad, mode="replicate").movedim(1, -1)
+        noise = None
+        if not whole and s["noise_mask"]:
+            raw = debug["refined"][-1].float() / 255
+            noise = blur(raw, s["noise_mask_feather"])[None]
+            if any(pad):
+                noise = torch.nn.functional.pad(noise, pad, mode="replicate")
+        cancelled()
+        report(f"VAE encoding {width} x {height}" + (" (tiled)" if s["tiled_encode"] else ""))
+        rgb = _sample_pixels(pixels, noise, s, model, vae, positive, negative, s["seed"] + index, context)
+        refined = rgb[0, :height, :width].to(frame)
+        if s["detail_only"]:
+            refined = transfer_detail(frame, refined, s["detail_radius"], s["edge_protection"])
+        result[index, ..., :3] = frame.lerp(refined, mask[..., None].to(frame) * strength)
+        debug["messages"].append(f"{region} denoised")
+        debug["processed_counts"].append(1)
+    for key in ("detector", "refined", "blend"):
+        debug[key] = torch.stack(debug[key])
+    return result, debug
+
+
+def detail(image, s, shared, model, clip, vae, positive, negative, return_debug=False, reuse_mask=None,
+           global_prompts=None, global_cache=None):
     height,width=image.shape[1:3]
     def blank_debug(reason):
         zero=torch.zeros((image.shape[0],height,width),dtype=torch.float32)
@@ -506,17 +603,20 @@ def detail(image, s, shared, model, clip, vae, positive, negative, return_debug=
                                    s.get("negative_prompt_mode", "incoming"), clip,
                                    s.get("guidance_mode", "incoming"), "negative detail", True,
                                    _global_prompt_text(global_prompts, "negative"), global_cache, "negative")
-    if s["noise_mask"] and s["noise_mask_feather"] and "denoise_mask_function" not in model.model_options:
+    if s.get("apply_to") != "Whole image" and s["noise_mask"] and s["noise_mask_feather"] and "denoise_mask_function" not in model.model_options:
         from comfy_extras.nodes_differential_diffusion import DifferentialDiffusion
         model = DifferentialDiffusion.execute(model)[0]
     reused_masks=None
     if reuse_mask is not None:
         reused_masks=reuse_mask.detach().cpu().float()
-        if reused_masks.max()>1:reused_masks=reused_masks/255
+        if reuse_mask.dtype == torch.uint8 or reused_masks.max()>1:reused_masks=reused_masks/255
         if tuple(reused_masks.shape)!=tuple(image.shape[:3]):
             reused_masks=torch.nn.functional.interpolate(reused_masks[:,None],size=image.shape[1:3],mode="bilinear",align_corners=False)[:,0]
         if reused_masks.shape[0]!=image.shape[0]:
             raise ValueError("Previous mask batch does not match the retained output batch")
+    if "apply_to" in s:
+        result, debug = _denoise_frames(image, s, model, vae, positive, negative, reused_masks)
+        return (result, debug) if return_debug else result
     detail_only = s.get("detail_only", False)
     blend_strength = (s["detail_strength"] if detail_only else s.get("blend_strength", 100)) / 100
     outputs = []
@@ -594,29 +694,9 @@ def detail(image, s, shared, model, clip, vae, positive, negative, return_debug=
             noise_mask = blur(mask,s["noise_mask_feather"])[None] if s["noise_mask"] else None
             pos=crop_conditioning(positive,*frame.shape[:2],(x1,y1,x2,y2))
             neg=crop_conditioning(negative,*frame.shape[:2],(x1,y1,x2,y2))
-            if s["inpaint_model"] and noise_mask is not None:
-                pos,neg,latent = nodes.InpaintModelConditioning().encode(pos,neg,pixels,vae,noise_mask,noise_mask=True)
-            else:
-                latent = (nodes.VAEEncodeTiled().encode(vae,pixels,512)[0] if s["tiled_encode"] else nodes.VAEEncode().encode(vae,pixels)[0])
-                if noise_mask is not None:
-                    latent["noise_mask"] = noise_mask
-            for cycle in range(s["cycle"]):
-                cancelled()
-                prefix(f"Image {batch_index+1}/{image.shape[0]} · region {region_index+1}/{len(regions)} · pass {cycle+1}/{s['cycle']}")
-                report(f"Sampling · {s['steps']} steps · CFG {s['cfg']:g} · denoise {s['denoise']:g}")
-                latent = sample_crop(model,s["seed"]+batch_index+region_index+cycle,s,pos,neg,latent)
-            report("VAE decoding" + (" (tiled)" if s["tiled_decode"] else ""))
-            if s["tiled_decode"]:
-                decoded=nodes.VAEDecodeTiled().decode(vae,latent,512)[0]
-            else:
-                try:
-                    decoded=vae.decode(latent["samples"])
-                except mm.OOM_EXCEPTION:
-                    report("VAE memory limit — retrying tiled decode")
-                    decoded=vae.decode_tiled(latent["samples"],tile_x=64,tile_y=64)
-            rgb=decoded_rgb(decoded)
-            if rgb.shape[0] != 1:
-                raise ValueError("VAE decoded an unexpected batch size for a single detail crop")
+            context = f"Image {batch_index+1}/{image.shape[0]} - region {region_index+1}/{len(regions)}"
+            rgb = _sample_pixels(pixels, noise_mask, s, model, vae, pos, neg,
+                                 s["seed"] + batch_index + region_index, context)
             refined=resize(rgb.cpu(),w,h)[0]
             if detail_only:
                 refined = transfer_detail(crop[0], refined, s["detail_radius"], s["edge_protection"])

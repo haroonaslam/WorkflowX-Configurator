@@ -4,8 +4,22 @@ from .config import MASK_DEFAULTS
 
 
 def region_detector(region):
+    if region == "Face":
+        return "comfy:ultralytics/segm/face_yolov8m-seg_60.pt"
     filename = "skin_yolov8m-seg_400.pt" if region == "Skin" else "person_yolov8m-seg.pt"
     return f"internal:ultralytics/segm/{filename}"
+
+
+def load_region_detector(region):
+    from ultralytics import YOLO
+    from .assets import resolve
+
+    model = YOLO(str(resolve(region_detector(region), "ultralytics")))
+    label = region.lower() if region in ("Skin", "Face") else "person"
+    class_id = next((index for index, name in model.names.items() if name.lower() == label), None)
+    if class_id is None:
+        raise ValueError(f"Region detector has no {label} class")
+    return model, class_id, label
 
 
 def frame_mask(model, frame, class_id, region, feather, diagnostics=None, *,
@@ -63,14 +77,7 @@ def finish(image, kind, settings, diagnostics=None):
         return process(image, kind, settings)
 
     import torch
-    from ultralytics import YOLO
-    from .assets import resolve
-
-    model = YOLO(str(resolve(region_detector(region), "ultralytics")))
-    label = "skin" if region == "Skin" else "person"
-    class_id = next((index for index, name in model.names.items() if name.lower() == label), None)
-    if class_id is None:
-        raise ValueError(f"Region detector has no {label} class")
+    model, class_id, label = load_region_detector(region)
     if diagnostics is not None:
         diagnostics.update(detector=[], refined=[], blend=[], region_counts=[], processed_counts=[],
                            messages=[], classes=[label], backend="segmentation", detector_model=region_detector(region))

@@ -601,3 +601,44 @@ test("restoration tooltips explain effects and model downloads",()=>{
   for(const method of ["lab","wavelet","wavelet_adaptive","adain","hsv","none"])
     assert.notEqual(tip("seedvr2","color_correction",method),tip("seedvr2","color_correction"));
 });
+
+
+test("Image Denoiser migrates hidden and retains independent masks after duplication and reorder", () => {
+  const denoiser = {enabled:false,apply_to:"Whole image",noise_mask:true,region_masks:
+    Object.fromEntries(["Face","Subject","Background"].map(region=>[region,{detector_size:640,feather:0}]))};
+  const engine = {...defaults,denoiser};
+  const order = stateModule.ORDER.filter(name=>name!=="denoiser");
+  const state = restore({version:9,order},engine);
+  assert.equal(state.visible.denoiser,false);
+  assert.deepEqual(state.order.filter(name=>name!=="denoiser"),order);
+  state.visible.denoiser=true;
+  state.denoiser.apply_to="Face";
+  state.denoiser.region_masks.Face.detector_size=512;
+  const copy=stateModule.duplicatePass(state,"denoiser");
+  state.passes[copy].settings.apply_to="Background";
+  state.passes[copy].settings.region_masks.Face.detector_size=1024;
+  stateModule.moveVisible(state,copy,"face");
+  const saved=restore(serialize(state),engine);
+  assert.ok(saved.order.indexOf(copy)<saved.order.indexOf("face"));
+  assert.equal(saved.denoiser.region_masks.Face.detector_size,512);
+  assert.equal(saved.passes[copy].settings.apply_to,"Background");
+  assert.equal(saved.passes[copy].settings.region_masks.Face.detector_size,1024);
+  assert.equal(saved.denoiser.region_masks.Background.detector_size,640);
+  assert.ok(!("sam_override" in saved.passes[copy].settings));
+});
+
+
+test("processor order follows the server during a rolling Image Denoiser update", () => {
+  const order = stateModule.ORDER.filter(name=>name!=="denoiser").reverse();
+  const old = {...defaults,version:9,order};
+  const current = {...old,order:[...stateModule.ORDER],denoiser:{enabled:false,denoise:.1}};
+  const previous = restore(old,old);
+  assert.deepEqual(previous.order,order);
+  assert.ok(!stateModule.defaultPassOrder(previous).includes("denoiser"));
+  const mixed = {...current,order,denoiser:{enabled:true,denoise:.23},visible:{denoiser:true}};
+  const restored = restore(mixed,current);
+  assert.deepEqual(restored.order.filter(name=>name!=="denoiser"),order);
+  assert.deepEqual(restored.denoiser,mixed.denoiser);
+  assert.deepEqual(restore(serialize(restored),current).order,restored.order);
+  assert.throws(()=>restore({...mixed,order:[...order,"face"]},current),/Invalid processor order/);
+});
