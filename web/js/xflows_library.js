@@ -1,12 +1,13 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { $el } from "../../scripts/ui.js";
 import {
   addSerializedGroupsToGraph,
   selectedXNodeItems,
   serializedGroupsForSelection,
   snipOrigin,
 } from "./xnodes_snip_helpers.mjs";
+
+const { $el } = window.comfyAPI.ui;
 
 const ROUTE = "/xflows/library";
 const TRANSFER_ROUTE = "/xflows/export-import";
@@ -1689,7 +1690,7 @@ async function registerButtons() {
   const promptToggle = () => openPanel("prompts");
   const snipToggle = () => openPanel("snips");
   try {
-    const { ComfyButton } = await import("../../scripts/ui/components/button.js");
+    const { ComfyButton } = window.comfyAPI.button;
     XLIB.buttons.prompts = new ComfyButton({ icon: "text", action: promptToggle, tooltip: "WorkflowX Prompts", content: "XPrompts" });
     XLIB.buttons.snips = new ComfyButton({ icon: "box", action: snipToggle, tooltip: "WorkflowX Nodes", content: "XNodes" });
     app.menu?.settingsGroup?.append(XLIB.buttons.prompts);

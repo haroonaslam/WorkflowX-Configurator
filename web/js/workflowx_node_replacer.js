@@ -1,5 +1,4 @@
 import { app } from "../../scripts/app.js";
-import { $el } from "../../scripts/ui.js";
 import {
   addNodesToNativeGroup,
   graphForGrouping,
@@ -13,6 +12,8 @@ import {
 } from "./workflowx_quick_modes.mjs";
 import { installQuickGroupMenu } from "./workflowx_quick_group_menu.mjs?workflowx=4";
 import { navigatorNodeMenuItems } from "./workflowx_navigator.js";
+
+const { $el } = window.comfyAPI.ui;
 
 const EXTENSION_NAME = "Comfy.WorkflowXNodeReplacer";
 const MENU_LABEL = "WorkflowX: Replace node...";
