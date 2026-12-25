@@ -55,6 +55,8 @@ Connected images are sent to the authoring LLM in socket order. A path's editabl
 
 Selecting this profile starts in **Text to Image** with **JSON** output. Use this path to author a shot for a character whose identity and body details are supplied separately. Describe the action, framing, wardrobe, expression, and surroundings. Choose **Image to Image** to describe changes to an existing image. With multiple connected images, the editing instructions use numbered anchors such as `<Picture 1>` to identify the image each change refers to. Both paths support JSON and Natural output and leave the separate negative prompt empty.
 
+For text-to-image JSON, `scene.setting` establishes the visible location and `scene.support` describes physical contact with it. Use recognizable scene features to convey the figure’s scale, crop and position. The pose summary captures the defining action; detailed pose fields describe limb paths and points of contact. Describe head orientation, gaze and expression separately. Natural output follows the same shot relationships in prose. For image-based edits, retain the source image as the anchor for details outside the requested change.
+
 ### MiniMax H3 Image
 
 Choose **MiniMax H3 Image** for still-image prompt authoring in **Natural** or **JSON**, with **Text to Image** or **Image to Image** selected explicitly. Its separate negative output is disabled. Short requested exclusions remain inside the positive prompt. Connected images serve the selected path's reference rules; this profile authors text and does not call an image-generation API.

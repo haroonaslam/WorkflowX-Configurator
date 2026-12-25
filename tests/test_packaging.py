@@ -32,6 +32,9 @@ class _Routes:
         return decorator
 
 
+    delete = post
+
+
 class _Router:
     def routes(self):
         return []

@@ -267,7 +267,7 @@ See the [CodeX recipe](examples/README.md#codex).
 
 ### Prompt AssemblerX
 
-**Node ID / category** — `WorkflowXPromptAssemblerX` · `WorkflowX`. Requires ComfyUI Autogrow support.
+**Node ID / category** — `WorkflowXPromptAssemblerX` · `WorkflowX/Prompting`. Requires ComfyUI Autogrow support.
 
 Connect `STRING` outputs to the growing prompt inputs, up to 100 slots. Each connected row has a switch so you can include or exclude its fragment while keeping the wiring. The node joins enabled fragments in numeric slot order.
 
@@ -287,7 +287,7 @@ See the [Prompt AssemblerX recipe](examples/README.md#prompt-assemblerx).
 
 ### Prompt AssemblerX Advanced
 
-**Node ID / category** — `WorkflowXPromptAssemblerXAdvanced` · `WorkflowX`. Requires ComfyUI Autogrow support. It shares Prompt AssemblerX's dynamic inputs, section switches and separators. Wire **`resolved_prompt`** to use the joined text with configured image roles resolved. **`assembled_prompt`** keeps image role tokens for an optional prompt enhancer.
+**Node ID / category** — `WorkflowXPromptAssemblerXAdvanced` · `WorkflowX/Prompting`. Requires ComfyUI Autogrow support. It shares Prompt AssemblerX's dynamic inputs, section switches and separators. Wire **`resolved_prompt`** to use the joined text with configured image roles resolved. **`assembled_prompt`** keeps image role tokens for an optional prompt enhancer.
 
 Open **Reference Settings** and choose a wording preset. MiniMax uses `<Picture N>`, Qwen uses numbered plain text, and Klein uses the role description. **Custom** accepts `{n}` for the active image number and `{role}` for the description. Choose an image receiver for numbered references. Custom counts the receiver’s surviving `IMAGE` sockets in displayed order, including unbound inputs. For descriptive text bindings, you can leave the image receiver blank.
 
@@ -301,6 +301,14 @@ For example, set **Find** to `SECTION_{n}_FACE`, **Replace with** to `SECTION {n
 
 An unresolved image role such as `<HAND_REF>` or text alias such as `{{section:face}}` stays in the prompt. The workflow continues and reports the unresolved token in `debug_info` and the ComfyUI log. If an alias produces multiple distinct values, it also stays as written.
 
+#### External values and presets
+
+Add **PromptX Externals** (`WorkflowXPromptExternals`) for typed values or **PromptX Externals (Presets)** (`WorkflowXPromptExternalsPresets`) for a reusable library. Both are under **WorkflowX → Prompting**. In the assembler, open **Reference Settings → Externals**, choose the provider node, add exact keys such as `<LIGHTING>`, and save. Each key appears as an editable field on the selected provider. Multiple assemblers can share a provider. Removing the last declaration of a key clears its field and working value.
+
+At queue time the assembler substitutes external values literally, including quotes and line breaks. A blank field inserts an empty string. External values take precedence over local expanders with the same key. Expansion runs once, then local expanders, block-defined replacements, section aliases and image-reference resolution can act on the result. For example, an external value of `Match <FACE_REF>` can become `Match <Picture 2>` in `resolved_prompt`. If an active block uses an external key whose provider is missing, select a provider before queueing. When authoring JSON, include any escaping required by the surrounding JSON string.
+
+On the Presets node, click the **gear beside the tag**. Choose a category and file, then click a preset name or thumbnail to load its text. Edits in the node's text box persist across runs. Use **Edit** on the preset card to change its saved name, value or thumbnail. **Delete** removes that entry. **New file** accepts a category and file name; **Edit file → Delete file** removes the whole library after confirmation. Files and entries have stable IDs, so duplicate display names are supported. **↻ Refresh preset library** reloads changes from disk while the picker is open. Select a preset again to apply its updated text to the node.
+
 **PromptX Externals (Presets)** includes 70 presets across Camera, Framing, Distance, Angle,
 Viewpoint, Environment, and Lighting. Shared defaults live in [presets/prompt_externals](presets/prompt_externals).
 The picker reads these directly. Saving a change creates a profile-specific version of that file under
@@ -312,7 +320,17 @@ from the repository. Review the Git diff and commit the resulting file. This pre
 
 **Auto Add** inserts multiline text before a selected enabled block. Use **Newline** for a line break between the prefix and the block, or **None** to join them directly. **Expanders** replace exact keys such as `{{style}}` with reusable text in blocks and Auto Add prefixes. Both features apply before custom text bindings and image references, so an expander can include a section marker or an image role token.
 
+#### Independent reference switches
+
+In **Reference Settings → Global Ref Control**, add a tag, choose the receiver socket and optionally select an upstream mute target. **Reference enabled** controls the image independently of the text block. **Show on node** exposes that switch on the assembler. A socket-only switch affects the queued receiver inputs. A mute target also changes the target node's mute state. Active images are renumbered using the same rules as block bindings. Save reports an error if a global and a block binding declare the same tag.
+
+**Resolve Assembler References** runs automatically when a prompt destination is configured. For a direct connection, use `resolved_prompt`. The resolver, execution controls, image-transfer loaders and DetailerX replay helpers are developer-only nodes under **WorkflowX → Internal**.
+
 See the [Prompt AssemblerX Advanced recipe](examples/README.md#prompt-assemblerx-advanced).
+
+### Prompt PauseX
+
+**Prompt PauseX** (`WorkflowX_PromptPauseX`, **WorkflowX → Prompting**) pauses execution when its connected `text` input is evaluated. Review or edit the string in the queueing browser and click **Resume** to send it downstream for that run. Bypass the node for unattended queues. [Wiring example](examples/README.md#prompt-pausex)
 
 WorkflowX supports natural or structured prompting from images and text, then provides a connected JsonX toolchain for generating, inspecting, importing, and randomizing structured prompt documents.
 

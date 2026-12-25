@@ -18,6 +18,16 @@ Add **Prompt AssemblerX Advanced**, connect your prompt sections, and wire **`re
 
 See [Prompt AssemblerX Advanced](../README.md#prompt-assemblerx-advanced) for MiniMax, Qwen, and Klein setup.
 
+## PromptX Externals (Presets)
+
+1. Add **PromptX Externals (Presets)**. In **Prompt AssemblerX Advanced → Reference Settings → Externals**, select that node, add `<ENVIRONMENT>` and `<LIGHTING>`, and save.
+2. Connect a text block containing `<ENVIRONMENT> <LIGHTING>`. On the presets node, use the two gears to choose **Apartment kitchen** from Environment and **Indoor · indirect window light** from Lighting.
+3. Connect `resolved_prompt` to a text preview and queue. Edit the lighting value on the node and queue again to compare. Use **Edit** in the gear dialog when you want to change the library entry itself.
+
+## Prompt PauseX
+
+Wire **Prompt AssemblerX Advanced → resolved_prompt** to **Prompt PauseX → text**, then connect its output to your text encoder. Queue from ComfyUI, edit the assembled prompt when the pause is reached, and click **Resume**. The upstream blocks retain their original text.
+
 ## Prompt AssemblerX
 
 1. Connect two STRING sources containing `A quiet lake` and `early morning light` to consecutive inputs on [Prompt AssemblerX](../README.md#prompt-assemblerx).

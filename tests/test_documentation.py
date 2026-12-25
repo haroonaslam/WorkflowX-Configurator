@@ -52,6 +52,7 @@ EXAMPLE_COVERAGE_EXEMPT_IDS = {
     "WorkflowX_DetailerXMasks",
 }
 EXAMPLE_RECIPES = {
+    "WorkflowX_PromptPauseX": "Prompt PauseX",
     "WorkflowX_SizesX": "Sizes X",
     "CodeX": "CodeX",
     "WorkflowX_RetainFaceX": "Retain FaceX",
@@ -105,7 +106,7 @@ def _heading_slug(text):
 def test_readme_is_the_complete_active_node_reference():
     text = README.read_text(encoding="utf-8")
     active = _active_node_ids()
-    assert len(active - OPTIONAL_COMFY_API_IDS) == 71
+    assert len(active - OPTIONAL_COMFY_API_IDS) == 72
     missing = sorted(
         node_id for node_id in active | OPTIONAL_COMFY_API_IDS if f"`{node_id}`" not in text
     )
