@@ -1,3 +1,5 @@
+import { openPresetPicker } from "./workflowx_preset_picker.mjs";
+import { EXTERNALS_NODE, PRESETS_NODE, registerExternalNode, syncExternalFields } from "./workflowx_externals.mjs";
 import { app } from "../../scripts/app.js";
 import { installAutogrowLayoutHooks } from "./workflowx_autogrow_layout.mjs";
 import { ADVANCED_ASSEMBLER, REFERENCE_SETTINGS } from "./workflowx_assembler_references.mjs";
@@ -68,8 +70,70 @@ function installStyles() {
   const style = document.createElement("style");
   style.id = "workflowx-prompt-assembler-style";
   style.textContent = `
+    .workflowx-external-fields { --wx-text:var(--input-text,#ddd); --wx-base:var(--comfy-input-bg,#29292d);
+      --wx-accent:color-mix(in srgb,var(--wx-text) 55%,#789fe0);
+      box-sizing:border-box; height:100%; overflow:auto; padding:2px; color:var(--wx-text);
+      font:12px/1.4 system-ui,sans-serif; }
+    .wx-external-row { display:grid; grid-template-columns:minmax(0,1fr); padding:2px 5px 1px;
+      border:1px solid color-mix(in srgb,var(--wx-text) 16%,var(--wx-base)); border-radius:6px;
+      background:color-mix(in srgb,var(--wx-base) 96%,var(--wx-text)); }
+    .wx-external-row + .wx-external-row { margin-top:3px; }
+    .wx-external-row:hover { border-color:color-mix(in srgb,var(--wx-text) 38%,var(--wx-base)); }
+    .wx-external-row:focus-within { border-color:var(--wx-accent); box-shadow:inset 2px 0 var(--wx-accent); }
+    .wx-external-row label { grid-area:1/1; padding-inline:2px; color:var(--wx-accent);
+      font:600 10px/12px ui-monospace,monospace; overflow-wrap:anywhere; cursor:text; }
+    .wx-external-row textarea { grid-area:2/1; box-sizing:border-box; width:100%; min-width:0;
+      height:21px; min-height:21px; resize:vertical; padding:1px 2px; border:0; border-radius:2px;
+      background:transparent; color:inherit; font:12px/16px system-ui,sans-serif; }
+    .wx-external-row textarea:focus { outline:none; }
+    .wx-external-preset-heading { display:flex; align-items:center; gap:2px; }
+    .wx-external-preset-heading label { min-width:0; }
+    .wx-external-preset-heading button { flex:none; display:grid; place-items:center; width:14px; height:12px;
+      border:0; border-radius:2px; padding:0; cursor:pointer; color:var(--wx-accent);
+      background:transparent; font:10px/12px sans-serif; }
+    .wx-external-preset-row button:hover, .wx-external-preset-row button:focus-visible {
+      color:var(--wx-accent); background:color-mix(in srgb,var(--wx-accent) 18%,transparent); }
+    .workflowx-preset-dialog { --wx-ink:var(--input-text,#ebeaf0); --wx-surface:var(--comfy-menu-bg,#24262a);
+      --wx-line:color-mix(in srgb,var(--wx-ink) 18%,var(--wx-surface)); --wx-accent:var(--p-primary-color,#91b8ed);
+      box-sizing:border-box; width:min(820px,94vw); max-height:86vh; overflow:auto; padding:0;
+      border:1px solid var(--wx-line); border-radius:14px; box-shadow:0 18px 70px #0006;
+      background:var(--wx-surface); color:var(--wx-ink); font:13px/1.45 system-ui,sans-serif; }
+    .workflowx-preset-dialog::backdrop { background:#090c1280; backdrop-filter:blur(3px); }
+    .workflowx-preset-dialog header { display:flex; align-items:center; justify-content:space-between;
+      padding:14px 20px; border-bottom:1px solid var(--wx-line); }
+    .workflowx-preset-dialog h2 { margin:0; font:600 18px/1.3 system-ui,sans-serif; overflow-wrap:anywhere; }
+    .workflowx-preset-dialog h3 { margin:0 0 12px; }
+    .workflowx-preset-dialog section { padding:16px 20px 20px; }
+    .workflowx-preset-dialog label { display:grid; gap:4px; margin:8px 0; min-width:0; }
+    .workflowx-preset-dialog label > span { font-size:12px; font-weight:600; }
+    .workflowx-preset-dialog :is(input,textarea,select,button) { font:inherit; color:inherit; min-width:0;
+      background:var(--comfy-input-bg,#333); border:1px solid var(--wx-line); padding:6px 9px; border-radius:7px; }
+    .workflowx-preset-dialog button { cursor:pointer; }
+    .workflowx-preset-dialog button:hover { border-color:var(--wx-accent); }
+    .workflowx-preset-dialog :focus-visible { outline:2px solid var(--wx-accent); outline-offset:1px; }
+    .workflowx-preset-dialog [role=alert] { color:var(--error-text,#ffac99); margin:8px 20px; }
+    .workflowx-preset-dialog [role=alert]:empty { display:none; }
+    .wx-preset-bar,.wx-preset-actions,.wx-card-tools { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .wx-preset-bar { align-items:end; gap:10px; }
+    .wx-preset-bar label { flex:1; min-width:min(150px,100%); margin:0; }
+    .wx-preset-bar select { width:100%; }
+    .wx-preset-actions { margin:12px 0; }
+    .wx-preset-actions > button:first-child { background:color-mix(in srgb,var(--wx-accent) 20%,var(--wx-surface)); }
+    .wx-preset-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:9px; }
+    .wx-preset-card { display:flex; flex-direction:column; min-width:0; border:1px solid var(--wx-line);
+      background:color-mix(in srgb,var(--wx-ink) 4%,var(--wx-surface)); border-radius:9px; }
+    .wx-preset-card:has([aria-pressed=true]) { border-color:var(--wx-accent); }
+    .wx-preset-card > button { flex:1; display:grid; align-content:start; gap:5px; padding:12px; text-align:left;
+      overflow-wrap:anywhere; background:transparent; border:0; }
+    .wx-preset-card > button:hover { background:color-mix(in srgb,var(--wx-accent) 9%,transparent); }
+    .wx-preset-card small { font-size:12px; overflow:hidden; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; }
+    .wx-card-tools { padding:4px 8px; border-top:1px solid var(--wx-line); }
+    .wx-card-tools button { font-size:11px; background:transparent; padding:3px 6px; border:1px solid transparent; }
+    .wx-preset-thumb img { width:100%; height:92px; object-fit:contain; border-radius:5px; }
+    .wx-preset-preview { max-width:160px; max-height:120px; }
     .workflowx-assembler-switches { box-sizing:border-box; contain:size; height:100%; min-height:32px;
       overflow:auto; padding:2px 5px; color:var(--input-text, #ddd); font:12px sans-serif; }
+    .workflowx-global-refs:not([hidden]) { margin-top:5px; padding-top:4px; border-top:1px solid #575b62; }
     .workflowx-assembler-row { display:flex; align-items:center; gap:4px; }
     .workflowx-assembler-row label { flex:1; min-width:0; }
     .workflowx-assembler-grip { flex:none; cursor:grab; touch-action:none; background:none; color:inherit;
@@ -164,6 +228,10 @@ function attachPromptSwitches(node, advanced) {
   const list = document.createElement("div");
   list.className = "workflowx-assembler-switches";
   const switchRows = document.createElement("div");
+  const globalRows = document.createElement("div");
+  globalRows.className = "workflowx-global-refs";
+  globalRows.setAttribute("role", "group");
+  globalRows.setAttribute("aria-label", "Global references");
   if (advanced) {
     const settings = document.createElement("button");
     settings.type = "button";
@@ -174,6 +242,7 @@ function attachPromptSwitches(node, advanced) {
     list.append(settings);
   }
   list.append(switchRows);
+  if (advanced) list.append(globalRows);
   for (const event of ["pointerdown", "pointerup", "click", "wheel"]) {
     list.addEventListener(event, (e) => e.stopPropagation());
   }
@@ -252,8 +321,55 @@ function attachPromptSwitches(node, advanced) {
     return grip;
   }
 
+  function refreshGlobalRows() {
+    const bindings = node.properties[REFERENCE_SETTINGS]?.globalBindings ?? [];
+    const visible = bindings.filter(binding => binding.showOnNode !== false);
+    globalRows.hidden = !visible.length;
+    while (globalRows.children.length > visible.length) globalRows.lastElementChild.remove();
+    for (const [index, binding] of visible.entries()) {
+      let label = globalRows.children[index];
+      if (!label) {
+        label = document.createElement("label");
+        const toggle = document.createElement("input");
+        toggle.type = "checkbox";
+        toggle.setAttribute("role", "switch");
+        toggle.onchange = () => {
+          const settings = node.properties[REFERENCE_SETTINGS];
+          const current = settings.globalBindings.find(item => item.token === label.dataset.token);
+          if (!current) return;
+          changeAssemblerGraph(node, app.canvas, () => {
+            if (current.target) {
+              const target = node.graph.getNodeById(current.target);
+              if (!target) return;
+              const mode = toggle.checked ? 0 : 2;
+              if (target.changeMode) target.changeMode(mode);
+              else target.mode = mode;
+            } else {
+              node.properties[REFERENCE_SETTINGS] = {
+                ...settings,
+                globalBindings: settings.globalBindings.map(item => item.token === current.token
+                  ? { ...item, enabled: toggle.checked } : item),
+              };
+            }
+          });
+          refresh();
+        };
+        label.append(document.createElement("span"), toggle);
+        globalRows.append(label);
+      }
+      label.dataset.token = binding.token;
+      label.firstElementChild.textContent = binding.token;
+      const target = binding.target && node.graph.getNodeById(binding.target);
+      label.title = ["Global reference", binding.socket, target?.title || target?.type].filter(Boolean).join(" · ");
+      const toggle = label.lastElementChild;
+      toggle.checked = binding.target ? Boolean(target && target.mode !== 2) : binding.enabled !== false;
+      toggle.disabled = Boolean((binding.target && !target) || (binding.required && toggle.checked));
+    }
+  }
+
   function refresh() {
     if (!node.graph || moving) return;
+    if (advanced) refreshGlobalRows();
     const rows = promptRows(node);
     const names = new Set(rows.map(({ name }) => name));
     for (const [name, item] of labels) {
@@ -299,11 +415,14 @@ function attachPromptSwitches(node, advanced) {
   const added = node.onAdded;
   node.onAdded = function () {
     const result = added?.apply(this, arguments);
+    if (advanced) setTimeout(() => { if (this.graph) syncExternalFields(this.graph); }, 0);
     timer = setInterval(refresh, 150);
     return result;
   };
   const removed = node.onRemoved;
   node.onRemoved = function () {
+    const graph = this.graph;
+    if (advanced && graph) setTimeout(() => syncExternalFields(graph), 0);
     clearInterval(timer);
     return removed?.apply(this, arguments);
   };
@@ -319,6 +438,19 @@ function attachPromptSwitches(node, advanced) {
 
 app.registerExtension({
   name: "WorkflowX.PromptAssemblerX",
+  beforeRegisterVueAppNodeDefs(defs) {
+    for (const def of defs) {
+      if (def.name !== EXTERNALS_NODE && def.name !== PRESETS_NODE) continue;
+      def.display_name = LiteGraph.registered_node_types[def.name].title;
+      def.description = def.name === PRESETS_NODE
+        ? "Select and edit preset values for a paired Prompt AssemblerX Advanced."
+        : "Enter external values for a paired Prompt AssemblerX Advanced.";
+    }
+  },
+  registerCustomNodes() {
+    installStyles();
+    registerExternalNode((node, change) => changeAssemblerGraph(node, app.canvas, change), openPresetPicker);
+  },
   beforeRegisterNodeDef(nodeType, nodeData) {
     if (nodeData.name === TYPE || nodeData.name === ADVANCED_ASSEMBLER) installAutogrowLayoutHooks(nodeType.prototype);
   },

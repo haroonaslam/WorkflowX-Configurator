@@ -40,6 +40,7 @@ from .codex_x import CodeX, register_routes as register_codex_routes
 from .retain_face_x import RetainFaceX
 from .retain_x import RetainX
 from .sizes_x import SizesX
+from .prompt_pause_x import PromptPauseX, register_routes as register_prompt_pause_routes
 from .anything_swap_bridge import (
     NODE_CLASS_MAPPINGS as ANYTHING_SWAP_NODE_CLASS_MAPPINGS,
     NODE_DISPLAY_NAME_MAPPINGS as ANYTHING_SWAP_NODE_DISPLAY_NAME_MAPPINGS,
@@ -120,6 +121,7 @@ NODE_CLASS_MAPPINGS = {
     "WorkflowX_RetainFaceX": RetainFaceX,
     "WorkflowX_RetainX": RetainX,
     "WorkflowX_SizesX": SizesX,
+    "WorkflowX_PromptPauseX": PromptPauseX,
     "CodeX": CodeX,
     **VOICE_CHANGER_X_NODE_CLASS_MAPPINGS,
     **WORKFLOWX_NODE_CLASS_MAPPINGS,
@@ -145,6 +147,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "WorkflowX_RetainFaceX": "Retain FaceX",
     "WorkflowX_RetainX": "RetainX",
     "WorkflowX_SizesX": "Sizes X",
+    "WorkflowX_PromptPauseX": "Prompt PauseX",
     "CodeX": "CodeX",
     **VOICE_CHANGER_X_NODE_DISPLAY_NAME_MAPPINGS,
     **WORKFLOWX_NODE_DISPLAY_NAME_MAPPINGS,
@@ -816,6 +819,10 @@ def _register_unified_autoprompter_routes() -> None:
 
 _register_unified_autoprompter_routes()
 register_codex_routes()
+register_prompt_pause_routes()
+
+from .workflowx_external_presets import register_routes as register_external_preset_routes
+register_external_preset_routes()
 
 
 def _register_remote_image_api_routes() -> None:

@@ -184,3 +184,45 @@ test("passes text replacements and aliases to the assembler without image bindin
   assert.deepEqual(JSON.parse(result.output[87].inputs.text_options), { autoAdd: settings.autoAdd, expanders: settings.expanders });
   assert.deepEqual(result.output[32].inputs.prompt, ["41", 0]);
 });
+
+test("global socket switch changes numbering without changing block state", () => {
+  for (const segment of [false, true]) {
+    for (const enabled of [false, true]) {
+      const { result, inventory, settings, socket } = fixture({ prefix: "7:" });
+      settings.globalBindings = [{ token: "<ENV_REF>", socket: socket(3), enabled, showOnNode: false }];
+      bindAssemblerReferences(result, inventory, segment ? { targetId: "7:32" } : {});
+      const inputs = result.output["7:87"].inputs;
+      const roles = JSON.parse(inputs.reference_bindings);
+      assert.equal(roles["<ENV_REF>"], enabled ? "<Picture 2>" : null);
+      assert.equal(roles["<BODY_REF>"], enabled ? "<Picture 3>" : "<Picture 2>");
+      assert.equal(Object.hasOwn(result.output["7:32"].inputs, socket(3)), enabled);
+      assert.deepEqual(JSON.parse(inputs.disabled_slots), ["prompt_7", "prompt_2"]);
+    }
+  }
+});
+
+test("global mute target does not mute its former text section", () => {
+  const { result, inventory, settings } = fixture();
+  const { section, ...hand } = settings.bindings.splice(1, 1)[0];
+  settings.globalBindings = [hand];
+  bindAssemblerReferences(result, inventory);
+  const inputs = result.output[87].inputs;
+  assert.equal(JSON.parse(inputs.reference_bindings)[hand.token], null);
+  assert.ok(!JSON.parse(inputs.disabled_slots).includes(section));
+});
+
+test("rejects duplicate tags across block and global bindings", () => {
+  const { result, inventory, settings, socket } = fixture();
+  settings.globalBindings = [{ token: "<HAND_REF>", socket: socket(3) }];
+  assert.throws(() => bindAssemblerReferences(result, inventory), /repeated role token <HAND_REF>/);
+});
+
+test("assemblers sharing a receiver agree on the numbers after a global socket is disabled", () => {
+  const { result, inventory, settings, socket } = fixture();
+  const later = { receiver: settings.receiver, preset: settings.preset,
+    globalBindings: [{ token: "<EXTRA>", socket: socket(3), enabled: false }] };
+  inventory.instances.push({ localId: "99", executionId: "99", node: { properties: { [REFERENCE_SETTINGS]: later } } });
+  result.output[99] = { class_type: ADVANCED_ASSEMBLER, inputs: {} };
+  bindAssemblerReferences(result, inventory);
+  assert.equal(JSON.parse(result.output[87].inputs.reference_bindings)["<BODY_REF>"], "<Picture 2>");
+});

@@ -1,3 +1,4 @@
+import { isExternalProvider, syncExternalFields } from "./workflowx_externals.mjs";
 import { graphNodes } from "./key_config_graph.mjs";
 import { imageSockets, REFERENCE_PRESETS, REFERENCE_SETTINGS, referenceWording, validRoleToken } from "./workflowx_assembler_references.mjs";
 
@@ -125,9 +126,12 @@ export function openAssemblerSettings(node, canvas, rows) {
   const draft = { preset: "minimax", ...saved };
   const nodes = graphNodes(node.graph).filter((candidate) => candidate !== node);
   const selected = (saved?.bindings ?? []).map((binding) => ({ ...binding }));
+  const globals = (saved?.globalBindings ?? []).map(binding => ({ ...binding }));
+  const pendingModes = new Map();
   const rules = (saved?.sectionRules ?? []).map((rule) => ({ ...rule }));
   const autoAdd = (saved?.autoAdd ?? []).map((entry) => ({ ...entry }));
   const expanders = (saved?.expanders ?? []).map((entry) => ({ ...entry }));
+  const externals = (saved?.externalKeys ?? []).map(key => ({ key }));
   delete draft.sectionAliases;
   const dialog = document.createElement("dialog");
   dialog.className = "workflowx-assembler-settings";
@@ -147,15 +151,21 @@ export function openAssemblerSettings(node, canvas, rows) {
   const content = document.createElement("div");
   content.className = "workflowx-assembler-content";
   const references = document.createElement("div");
+  const globalPanel = panelSection("Global Ref Control", "Bind a reference independently of prompt blocks. Model wording and image receiver come from Image references.");
+  const globalList = document.createElement("div");
+  globalPanel.append(globalList);
   const numbering = document.createElement("div");
   const prefixes = document.createElement("div");
   const expansions = document.createElement("div");
+  const externalPanel = document.createElement("div");
   const tabs = new Map();
   for (const [key, label, panel] of [
     ["references", "Image references", references],
+    ["globalRefs", "Global Ref Control", globalPanel],
     ["bindings", "Custom Text Bindings", numbering],
     ["autoAdd", "Auto Add", prefixes],
     ["expanders", "Expanders", expansions],
+    ["externals", "Externals", externalPanel],
   ]) {
     const tab = button(label, () => showView(key));
     tabs.set(key, { tab, panel });
@@ -268,6 +278,17 @@ export function openAssemblerSettings(node, canvas, rows) {
     field(row, "Expanded text", value, "Enter the text that replaces the key. Multiple lines are supported.");
   });
 
+  const source = select(nodes.filter(isExternalProvider)
+    .map(item => [String(item.id), nodeLabel(item)]), draft.externalSource, "Choose a PromptX Externals node");
+  source.onchange = () => { draft.externalSource = source.value; };
+  field(externalPanel, "PromptX Externals", source, "Select the node where you edit these values.");
+  editableRows(externalPanel, externals, "Add external key", "No external keys configured.",
+    () => ({ key: "" }), (row, entry) => {
+      const input = textInput(entry.key, "<LIGHTING>");
+      input.oninput = () => { entry.key = input.value; };
+      field(row, "Key", input, "Enter the exact text to replace in enabled blocks.");
+    });
+
   const error = document.createElement("p");
   error.setAttribute("role", "alert");
   const footer = document.createElement("footer");
@@ -306,7 +327,7 @@ export function openAssemblerSettings(node, canvas, rows) {
     preset.onchange = () => { draft.preset = preset.value; render(); };
     receiver.onchange = () => {
       if (draft.receiver !== receiver.value) {
-        for (const binding of selected) delete binding.socket;
+        for (const binding of [...selected, ...globals]) delete binding.socket;
       }
       draft.receiver = receiver.value;
       render();
@@ -322,6 +343,62 @@ export function openAssemblerSettings(node, canvas, rows) {
     const refNode = findNode(nodes, draft.receiver);
     const refSockets = imageSockets(refNode, draft.preset);
     const muteTargets = nodes.filter((item) => item !== refNode && String(item.id) !== draft.destination);
+    function referenceFields(binding, global) {
+      const role = textInput(binding.token, "<BODY_REF>");
+      const description = textInput(binding.description, "body reference sheet");
+      const image = select(refSockets.map((name) => [name, name]), binding.socket, "None · text binding");
+      image.disabled = !refSockets.length;
+      const target = select(muteTargets.map((item) => [String(item.id), nodeLabel(item)]), binding.target, global ? "None · socket switch only" : "None · section switch only");
+      const required = document.createElement("input");
+      required.type = "checkbox";
+      required.checked = Boolean(binding.required);
+      const fields = document.createElement("div");
+      fields.className = "workflowx-assembler-fields";
+      field(fields, "Role token", role, "Enter the exact case-sensitive placeholder used in your prompt.", "<BODY_REF>");
+      field(fields, "Image socket", image, "Select the socket receiving this image. Required for numbered references.", "images.image_4 for the body sheet");
+      field(fields, "Mute target", target, global ? "Optional. Select a node to mute its branch, or leave blank to toggle only this receiver socket." : "Select the upstream node that controls this image branch. Required with an image socket.", "body resize node feeding images.image_4");
+      field(fields, "Role description", description, "Used by wording presets that contain {role}. Leave blank to derive it from the role token.", "the front, side, and rear body sheet");
+      field(fields, "Required edit base", required, "Queue only when this image is enabled and is the first active reference.");
+      role.oninput = () => { binding.token = role.value.trim(); };
+      description.oninput = () => { binding.description = description.value; };
+      target.onchange = () => { binding.target = target.value; if (global) render(); };
+      required.onchange = () => { binding.required = required.checked; };
+      image.onchange = () => {
+        binding.socket = image.value;
+        const index = refNode?.inputs.findIndex(({ name }) => name === image.value) ?? -1;
+        const link = index < 0 ? null : refNode.getInputLink?.(index);
+        const source = link && findNode(muteTargets, String(link.origin_id));
+        if (!global && !binding.target && source) {
+          binding.target = String(source.id);
+          target.value = binding.target;
+        }
+      };
+      if (global) {
+        const visible = document.createElement("input");
+        visible.type = "checkbox";
+        visible.checked = binding.showOnNode !== false;
+        visible.onchange = () => { binding.showOnNode = visible.checked; };
+        field(fields, "Show on node", visible, "Show this reference switch on the assembler.");
+        const enabled = document.createElement("input");
+        enabled.type = "checkbox";
+        const muteNode = findNode(nodes, binding.target);
+        enabled.checked = muteNode ? (pendingModes.get(muteNode) ?? muteNode.mode) !== 2 : binding.enabled !== false;
+        enabled.onchange = () => {
+          if (muteNode) pendingModes.set(muteNode, enabled.checked ? 0 : 2);
+          else binding.enabled = enabled.checked;
+        };
+        field(fields, "Reference enabled", enabled, "Enable this reference independently of the text blocks.");
+      }
+      fields.classList.add("workflowx-assembler-reference");
+      fields.append(button("Remove reference", () => {
+        const entries = global ? globals : selected;
+        entries.splice(entries.indexOf(binding), 1);
+        render();
+      }));
+      return fields;
+    }
+    globalList.replaceChildren(...globals.map(binding => referenceFields(binding, true)));
+    globalList.append(button("+ Add global reference", () => { globals.push({}); render(); }));
     if (!rows.length && !selected.length) {
       const message = document.createElement("p");
       message.textContent = "Connect a prompt section to add its reference binding.";
@@ -338,41 +415,7 @@ export function openAssemblerSettings(node, canvas, rows) {
       section.append(legend);
       bindingList.append(section);
       for (const binding of selected.filter((item) => item.section === row.name)) {
-        const role = textInput(binding.token, "<BODY_REF>");
-        const description = textInput(binding.description, "body reference sheet");
-        const image = select(refSockets.map((name) => [name, name]), binding.socket, "None · text binding");
-        image.disabled = !refSockets.length;
-        const target = select(muteTargets.map((item) => [String(item.id), nodeLabel(item)]), binding.target, "None · section switch only");
-        const required = document.createElement("input");
-        required.type = "checkbox";
-        required.checked = Boolean(binding.required);
-        const fields = document.createElement("div");
-        fields.className = "workflowx-assembler-fields";
-        field(fields, "Role token", role, "Enter the exact case-sensitive placeholder used in your prompt.", "<BODY_REF>");
-        field(fields, "Image socket", image, "Select the socket receiving this image. Required for numbered references.", "images.image_4 for the body sheet");
-        field(fields, "Mute target", target, "Select the upstream node that controls this image branch. Required with an image socket.", "body resize node feeding images.image_4");
-        field(fields, "Role description", description, "Used by wording presets that contain {role}. Leave blank to derive it from the role token.", "the front, side, and rear body sheet");
-        field(fields, "Required edit base", required, "Queue only when this image is enabled and is the first active reference.");
-        role.oninput = () => { binding.token = role.value.trim(); };
-        description.oninput = () => { binding.description = description.value; };
-        target.onchange = () => { binding.target = target.value; };
-        required.onchange = () => { binding.required = required.checked; };
-        image.onchange = () => {
-          binding.socket = image.value;
-          const index = refNode?.inputs.findIndex(({ name }) => name === image.value) ?? -1;
-          const link = index < 0 ? null : refNode.getInputLink?.(index);
-          const source = link && findNode(muteTargets, String(link.origin_id));
-          if (!binding.target && source) {
-            binding.target = String(source.id);
-            target.value = binding.target;
-          }
-        };
-        fields.classList.add("workflowx-assembler-reference");
-        fields.append(button("Remove reference", () => {
-          selected.splice(selected.indexOf(binding), 1);
-          render();
-        }));
-        section.append(fields);
+        section.append(referenceFields(binding, false));
       }
       if (rows.includes(row)) {
         section.append(button("+ Add reference", () => {
@@ -387,7 +430,7 @@ export function openAssemblerSettings(node, canvas, rows) {
 
   form.onsubmit = (event) => {
     event.preventDefault();
-    const bindings = selected;
+    const bindings = [...selected, ...globals];
     const refSockets = imageSockets(findNode(nodes, draft.receiver), draft.preset);
     const destinationSockets = promptInputs(findNode(nodes, draft.destination));
     const sectionNames = new Set(rows.map(({ name }) => name));
@@ -412,6 +455,12 @@ export function openAssemblerSettings(node, canvas, rows) {
       error.textContent = "Choose a different connected block for each prefix and enter its text.";
       return;
     }
+    const externalKeys = externals.map(entry => entry.key).filter(key => key !== "");
+    if (externalKeys.some(key => !key.trim()) || new Set(externalKeys).size !== externalKeys.length) {
+      showView("externals");
+      error.textContent = "Enter a unique key for each external.";
+      return;
+    }
     const expandersToSave = expanders.filter(({ key, value }) => key || value);
     if (expandersToSave.some(({ key }) => !key.trim())
       || new Set(expandersToSave.map(({ key }) => key)).size !== expandersToSave.length) {
@@ -430,24 +479,44 @@ export function openAssemblerSettings(node, canvas, rows) {
         error.textContent = "Choose a text input for the optional prompt destination.";
         return;
       }
-      if (bindings.some(({ section, token, socket, target, required }) => !sectionNames.has(section) || !validRoleToken(token)
-        || ((numbered || required) && !socket) || (socket && (!refSockets.includes(socket) || !target))
-        || (target && (!findNode(nodes, target) || target === draft.receiver || target === draft.destination)))) {
-        showView("references");
-        error.textContent = "Every binding needs a connected section and role token. Numbered references and required bases need an image socket and mute target.";
-        return;
+      const tokens = new Set();
+      for (const binding of bindings) {
+        const { section, token, socket, target, required } = binding;
+        const global = globals.includes(binding);
+        if (token && tokens.has(token)) {
+          showView(global ? "globalRefs" : "references");
+          error.textContent = `Duplicate role token ${token}. Each tag can appear only once across block and global reference bindings.`;
+          return;
+        }
+        tokens.add(token);
+        if ((!global && !sectionNames.has(section)) || !validRoleToken(token)
+          || (global && !socket && !target) || ((numbered || required) && !socket)
+          || (socket && (!refSockets.includes(socket) || (!global && !target)))
+          || (target && (!findNode(nodes, target) || target === draft.receiver || target === draft.destination))) {
+          showView(global ? "globalRefs" : "references");
+          error.textContent = global
+            ? "Choose a valid role token and image socket or mute target. Numbered references and required bases need an image socket."
+            : "Every binding needs a connected section and role token. Numbered references and required bases need an image socket and mute target.";
+          return;
+        }
       }
       const sockets = bindings.map(({ socket }) => socket).filter(Boolean);
-      if (new Set(bindings.map(({ token }) => token)).size !== bindings.length || new Set(sockets).size !== sockets.length) {
+      if (new Set(sockets).size !== sockets.length) {
         showView("references");
-        error.textContent = "Each role token and image socket can be bound only once.";
+        error.textContent = "Each image socket can be bound only once across block and global references.";
         return;
       }
     }
     changeAssemblerGraph(node, canvas, () => {
       node.properties[REFERENCE_SETTINGS] = {
-        ...draft, bindings, sectionRules, autoAdd: prefixesToSave, expanders: expandersToSave,
+        ...draft, externalKeys, bindings: selected, globalBindings: globals, sectionRules, autoAdd: prefixesToSave, expanders: expandersToSave,
       };
+      for (const [target, mode] of pendingModes) {
+        if (!globals.some(binding => binding.target === String(target.id))) continue;
+        if (target.changeMode) target.changeMode(mode);
+        else target.mode = mode;
+      }
+      syncExternalFields(node.graph);
     });
     dialog.close();
   };

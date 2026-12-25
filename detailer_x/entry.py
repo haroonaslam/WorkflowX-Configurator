@@ -483,6 +483,7 @@ class Capture:
     INPUT_IS_LIST = True
     FUNCTION = "capture"
     CATEGORY = "WorkflowX/Internal"
+    DEV_ONLY = True
     def capture(self, value, token, key):
         with LOCK:
             s = get_session(token[0])
@@ -502,6 +503,7 @@ class Snapshot:
     OUTPUT_IS_LIST = (True,)
     FUNCTION = "read"
     CATEGORY = "WorkflowX/Internal"
+    DEV_ONLY = True
     def read(self, token, key, job):
         return (snapshot(get_session(token)["boundary"][key]),)
 

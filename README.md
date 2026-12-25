@@ -269,7 +269,9 @@ See the [CodeX recipe](examples/README.md#codex).
 
 **Node ID / category** — `WorkflowXPromptAssemblerX` · `WorkflowX`. Requires ComfyUI Autogrow support.
 
-Connect `STRING` outputs to the growing prompt inputs, up to 100 slots. Each connected row has a switch so you can include or exclude its fragment while keeping the wiring. The node joins enabled, non-blank fragments in numeric slot order and trims whitespace at the edges of each fragment.
+Connect `STRING` outputs to the growing prompt inputs, up to 100 slots. Each connected row has a switch so you can include or exclude its fragment while keeping the wiring. The node joins enabled fragments in numeric slot order.
+
+Both Prompt AssemblerX and Prompt AssemblerX Advanced preserve spaces, tabs and line breaks, including at the edges of each fragment. Whitespace-only fragments count as text. Empty strings and disabled slots are skipped. The separator adds to any existing spacing. Choose **custom** and leave `custom_separator` empty to join fragments exactly as supplied.
 
 Only connected inputs appear in the toggle list, labeled with the connected node's name. The spare input remains available for the next connection without adding an empty toggle row.
 

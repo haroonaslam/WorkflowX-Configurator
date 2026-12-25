@@ -122,7 +122,8 @@ def test_combined_package_exports_workflowx_and_afj_nodes():
         getattr(comfy_io, "MatchType", None), "Template"
     )
     supports_assembler = hasattr(getattr(comfy_io, "Autogrow", None), "TemplateNames")
-    assert len(module.NODE_CLASS_MAPPINGS) == 86 + supports_toggle_x + 3 * supports_assembler
+    assert len(module.NODE_CLASS_MAPPINGS) == 87 + supports_toggle_x + 3 * supports_assembler
+    assert module.NODE_CLASS_MAPPINGS["WorkflowX_PromptPauseX"].RETURN_TYPES == ("STRING",)
     assert module.NODE_CLASS_MAPPINGS["WorkflowX_SizesX"].RETURN_TYPES == ("INT", "INT", "LATENT")
     assert module.NODE_CLASS_MAPPINGS["WorkflowX_RetainFaceX"].RETURN_TYPES == ("LATENT", "MASK")
     assert module.NODE_CLASS_MAPPINGS["WorkflowX_RetainX"].RETURN_TYPES == ("LATENT", "MASK")
@@ -139,9 +140,9 @@ def test_combined_package_exports_workflowx_and_afj_nodes():
         assert module.NODE_DISPLAY_NAME_MAPPINGS["WorkflowXPromptAssemblerX"] == "Prompt AssemblerX"
         prompts = {"prompt_10": " moonlight ", "prompt_2": " fog ", "prompt_1": " silence ", "prompt_3": ""}
         result, debug = assembler.execute("custom", prompts, " | ", '["prompt_2"]').result
-        assert result == "silence | moonlight"
+        assert result == " silence  |  moonlight "
         assert "Slot 2: [OFF]" in debug
-        assert assembler.execute("newline", prompts, disabled_slots='["prompt_2"]').result[0] == "silence\n\nmoonlight"
+        assert assembler.execute("newline", prompts, disabled_slots='["prompt_2"]').result[0] == " silence \n\n moonlight "
         assert assembler.execute("space", {}).result[0] == ""
         assert assembler.check_lazy_status("space", {"prompt_2": None, "prompt_3": None}, disabled_slots='["prompt_2"]') == [
             "prompts.prompt_3"
@@ -157,8 +158,12 @@ def test_combined_package_exports_workflowx_and_afj_nodes():
             "space", prompts_with_role, disabled_slots='["prompt_2"]', reference_map="face → Picture 1",
             reference_bindings='{"<FACE_REF>":"<Picture 1>"}',
         ).result
-        assert raw == "<FACE_REF> <OTHER_REF> moonlight"
-        assert resolved == "<Picture 1> <OTHER_REF> moonlight"
+        assert raw == " <FACE_REF> <OTHER_REF>   moonlight "
+        assert resolved == " <Picture 1> <OTHER_REF>   moonlight "
+        spaced = {"prompt_1": "\t hello  ", "prompt_2": "\r\n  ", "prompt_3": "", "prompt_4": " world\n"}
+        for node in (assembler, advanced):
+            assert node.execute("custom", spaced, "").result[0] == "\t hello  \r\n   world\n"
+            assert node.execute("custom", spaced, "|").result[0] == "\t hello  |\r\n  | world\n"
         assert "\n--- Queued reference bindings ---\nface → Picture 1" in debug
         assert advanced.execute("space", prompts).result[0] == advanced.execute("space", prompts).result[2]
         section_rules = json.dumps([
@@ -240,6 +245,18 @@ def test_combined_package_exports_workflowx_and_afj_nodes():
         ).result
         assert raw == "SECTION 1\nCamera:\n50 mm\n\nStyle: Neutral light\nMatch <FACE_REF>."
         assert resolved == raw.replace("<FACE_REF>", "<Picture 1>")
+        external_options = json.dumps({
+            "externals": [{"key": "<SCENE>", "value": "{{heading}} <FACE_REF>"},
+                          {"key": "<EMPTY>", "value": ""}],
+            "expanders": [{"key": "{{heading}}", "value": "SECTION {n}"},
+                          {"key": "<EMPTY>", "value": "local"}],
+        })
+        raw, _, resolved = advanced.execute(
+            "space", {"prompt_1": "<SCENE><EMPTY>"}, text_options=external_options,
+            section_rules=section_rules, reference_bindings='{"<FACE_REF>":"<Picture 1>"}',
+        ).result
+        assert raw == "SECTION 1 <FACE_REF>"
+        assert resolved == "SECTION 1 <Picture 1>"
         static_rule = '[{"find":"FACE_LABEL","replace":"Face Identity","alias":"[[face]]"}]'
         assert advanced.execute("space", {"prompt_1":"FACE_LABEL", "prompt_2":"FACE_LABEL [[face]]"},
                                 section_rules=static_rule).result[0] == "Face Identity Face Identity Face Identity"

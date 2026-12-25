@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 
 
 class RunControls:
-    CATEGORY = "WorkflowX/internal"
+    CATEGORY = "WorkflowX/Internal"
+    DEV_ONLY = True
     RETURN_TYPES = ()
     FUNCTION = "finish"
     OUTPUT_NODE = True
@@ -43,7 +44,8 @@ class RunControls:
 
 
 class ImageTransferLoader:
-    CATEGORY = "WorkflowX/internal"
+    CATEGORY = "WorkflowX/Internal"
+    DEV_ONLY = True
     RETURN_TYPES = ("IMAGE", "MASK")
     FUNCTION = "load"
 

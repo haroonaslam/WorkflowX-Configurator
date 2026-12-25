@@ -31,7 +31,7 @@ class PromptAssemblerX(io.ComfyNode):
         return io.Schema(
             node_id="WorkflowXPromptAssemblerX",
             display_name="Prompt AssemblerX",
-            category="WorkflowX",
+            category="WorkflowX/Prompting",
             description="Assemble enabled prompt fragments in input order.",
             inputs=[
                 io.Combo.Input("separator", options=[*SEPARATORS, "custom"], default="comma + space"),
@@ -66,9 +66,8 @@ class PromptAssemblerX(io.ComfyNode):
                 continue
             value = prompts[name] or ""
             enabled = name not in disabled
-            fragment = value.strip()
-            if enabled and fragment:
-                parts.append(fragment)
+            if enabled and value:
+                parts.append(value)
             status = "ON" if enabled else "OFF"
             debug_lines.append(f"Slot {name.removeprefix('prompt_')}: [{status}] {value[:60]!r}")
         assembled = joiner.join(parts)
@@ -91,7 +90,7 @@ class PromptAssemblerXAdvanced(io.ComfyNode):
         return io.Schema(
             node_id="WorkflowXPromptAssemblerXAdvanced",
             display_name="Prompt AssemblerX Advanced",
-            category="WorkflowX",
+            category="WorkflowX/Prompting",
             description="Assemble prompt sections, resolve image roles, and number sections with optional find and replace rules.",
             inputs=[
                 *basic.inputs,
@@ -134,10 +133,28 @@ class PromptAssemblerXAdvanced(io.ComfyNode):
 
 def apply_text_options(prompts, disabled, options):
     prefixes = {entry["section"]: entry for entry in options.get("autoAdd", []) if entry["text"]}
-    expansions = {entry["key"]: entry["value"] for entry in options.get("expanders", []) if entry["key"]}
-    if not prefixes and not expansions:
+    externals = {entry["key"]: entry["value"] for entry in options.get("externals", []) if entry["key"]}
+    expansions = {entry["key"]: entry["value"] for entry in options.get("expanders", [])
+                  if entry["key"] and entry["key"] not in externals}
+    if not prefixes and not expansions and not externals:
         return prompts
-    pattern = re.compile("|".join(re.escape(key) for key in sorted(expansions, key=len, reverse=True))) if expansions else None
+
+    def literal_pattern(values):
+        return re.compile("|".join(re.escape(key) for key in sorted(values, key=len, reverse=True))) if values else None
+
+    external_pattern = literal_pattern(externals)
+    expander_pattern = literal_pattern(expansions)
+
+    def external_value(match):
+        key = match.group()
+        value = externals[key]
+        if value is None:
+            raise ValueError(
+                f"Prompt AssemblerX Advanced #{options.get('assembler', '?')}: select a PromptX Externals "
+                f"node for {key} in Reference Settings → Externals."
+            )
+        return value
+
     updated = prompts.copy()
     for slot, value in prompts.items():
         if slot in disabled:
@@ -147,8 +164,10 @@ def apply_text_options(prompts, disabled, options):
             prefix = prefixes[slot]
             delimiter = "\n" if prefix["delimiter"] == "newline" else ""
             text = prefix["text"] + delimiter + text
-        if pattern:
-            text = pattern.sub(lambda match: expansions[match.group()], text)
+        if external_pattern:
+            text = external_pattern.sub(external_value, text)
+        if expander_pattern:
+            text = expander_pattern.sub(lambda match: expansions[match.group()], text)
         updated[slot] = text
     return updated
 
@@ -179,7 +198,7 @@ def apply_section_rules(prompts, disabled, raw_rules, warnings, slots):
 
     for slot in slots:
         text = prompts.get(slot)
-        if slot in disabled or not text or not text.strip():
+        if slot in disabled or not text:
             continue
         active_slots.append(slot)
         if pattern and pattern.search(text):
@@ -233,7 +252,7 @@ class ResolveAssemblerReferences(io.ComfyNode):
         return io.Schema(
             node_id="WorkflowXResolveAssemblerReferences",
             display_name="Resolve Assembler References",
-            category="WorkflowX",
+            category="WorkflowX/Internal",
             description="Internal queue step for Prompt AssemblerX Advanced.",
             is_dev_only=True,
             inputs=[io.String.Input("prompt", force_input=True), io.String.Input("bindings")],

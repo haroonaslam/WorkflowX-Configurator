@@ -481,6 +481,7 @@ class DetailerXReplay:
     RETURN_NAMES=DetailerX.RETURN_NAMES
     FUNCTION="run"
     CATEGORY="WorkflowX/Internal"
+    DEV_ONLY = True
     OUTPUT_NODE=True
     def run(self,token,settings,job,unique_id=None,prompt=None,extra_pnginfo=None):
         s=get_session(token)
@@ -520,6 +521,7 @@ class DetailerXSelective:
     RETURN_NAMES=DetailerX.RETURN_NAMES
     FUNCTION="run"
     CATEGORY="WorkflowX/Internal"
+    DEV_ONLY = True
     OUTPUT_NODE=True
     def run(self,token,settings,job,stage,source,mask_mode,unique_id=None,prompt=None,extra_pnginfo=None):
         s=get_session(token)
@@ -555,6 +557,7 @@ class DetailerXConnectedSelective:
     RETURN_NAMES=DetailerX.RETURN_NAMES
     FUNCTION="run"
     CATEGORY="WorkflowX/Internal"
+    DEV_ONLY = True
     OUTPUT_NODE=True
     def run(self,model,vae,clip,positive,negative,image,settings,stage,unique_id=None,prompt=None,extra_pnginfo=None):
         raw=json.loads(settings) if isinstance(settings,str) else settings

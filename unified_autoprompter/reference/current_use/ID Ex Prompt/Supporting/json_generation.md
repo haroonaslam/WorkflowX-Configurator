@@ -4,19 +4,24 @@ Write the shot as the scene object inside the response contract. Use the supplie
 
 ## Reusable JSON structure
 
-Use the following structure as a starting point. Replace all bracketed values using the shot brief. Select each field or sentence only when a visible detail or requested change makes it relevant to the shot. Use only the applicable clauses for a close crop. Omit unused fields, empty sections, and repeated details. Describe an occlusion or crop edge when it materially explains what is visible. State deliberate crops or occlusions in the relevant pose or framing field. Check pose.legs, pose.feet, camera.viewpoint, and camera.framing together so each visible foot surface, shin direction, relative height, and crop follows from the same camera placement. Before returning the object, check that the values describe one coherent shot. Describe the contact and its direction in the relevant pose or support value. Describe the resulting shape or visibility in the value for the affected feature, such as subject.expression for a shifted mouth corner, pose.genitals for a visible genital or anal effect, or the relevant pose or wardrobe value for a body or fabric effect. If the cause and result share a value, link them in one sentence. Cross-check the same limb, target, direction, result, and crop across all values. Specify observable landmarks to resolve ambiguous wording and correct any contradiction before returning. Include "pose.genitals" only when the visible genitals or anus matter to the shot.
+Use the following structure as a starting point. Always begin with `scene`, mandatory `subject_scale`, and `subject` in that order inside the shot object. Replace all bracketed values using the shot brief. Select each field or sentence only when a visible detail or requested change makes it relevant to the shot. Use only the applicable clauses for a close crop. Omit unused fields, empty sections, and repeated details. Describe an occlusion or crop edge when it materially explains what is visible. State deliberate crops or occlusions in the relevant pose or framing field. Check pose.legs, pose.feet, camera.viewpoint, and camera.framing together so each visible foot surface, shin direction, relative height, and crop follows from the same camera placement. Before returning the object, check that the values describe one coherent shot. Describe the contact and its direction in the relevant pose or support value. Describe the resulting shape or visibility in the value for the affected feature, such as subject.expression for a shifted mouth corner, pose.genitals for a visible genital or anal effect, or the relevant pose or wardrobe value for a body or fabric effect. If the cause and result share a value, link them in one sentence. Cross-check the same limb, target, direction, result, and crop across all values. Specify observable landmarks to resolve ambiguous wording and correct any contradiction before returning. Include "pose.genitals" only when the visible genitals or anus matter to the shot.
 
 ```json
 {
+  "scene": {
+    "setting": "[overall visible environment and spatial extent, surfaces, key objects with frame positions and depth, overlaps and cropped edges]",
+    "support": "[specific contact between the subject and a surface or object]"
+  },
+  "subject_scale": "[shot size and qualitative comparison to a visible landmark, support or surrounding space]",
   "subject": {
     "subject": "[supplied character name or neutral subject descriptor]",
     "subject_proportions": "[verbatim visibility-clipped clauses from the approved T2I proportions paragraph]",
     "hair": "Medium-length espresso brown dark hair [shot hairstyle, position and visible ends]",
     "gaze": "[where the visible eyes look]",
-    "expression": "[visible brow, eye, and mouth shape, including the affected feature, side, direction, and degree of any visible contact effect]"
+    "expression": "[named visible expression and supporting brow, eye, and mouth shape, including the affected feature, side, direction, and degree of any visible contact effect]"
   },
   "pose": {
-    "summary": "[subject count, main action and body orientation]",
+    "summary": "[brief overall posture, support, orientation and defining action]",
     "head": "[head turn, chin pitch, chin-to-crown tilt toward a named frame direction, visible eye-line slope or support, and visible facial landmarks]",
     "torso": "[chest and hip orientation, neck and torso alignment, near shoulder, visible upper garment]",
     "hands": "[arm and frame side, visible elbow and wrist path, hand shape and finger or thumb visibility, target and visible contact effect, crop]",
@@ -27,15 +32,11 @@ Use the following structure as a starting point. Replace all bracketed values us
   "wardrobe": {
     "garments": "[visible outfit, relevant layers, material, closures, hems, and coverage]"
   },
-  "environment": {
-    "setting": "[visible surfaces, key objects with frame positions and depth, overlaps and cropped edges]",
-    "support": "[specific contact between the subject and a surface or object]"
-  },
-  "lighting": "[direction, quality and shadow behavior]",
+  "lighting": "[light on subject and setting, supported by highlights and shadows]",
   "camera": {
     "viewpoint": "[overall shot angle, camera side or end relative to subject and support, height relative to both, aim point and pitch, body depth direction, sightline relative to visible limbs and scene objects, fixed setting cues, and observable frame roll]",
     "lens": "[visible perspective and depth of field, focal length if known]",
-    "framing": "[requested crop or closest conventional source aspect ratio, overall figure placement and major features relative to the horizontal and vertical thirds lines, with significant crossings and crop edges, fixed setting anchors, subject depth, apparent size relationships, natural scale, headroom, negative space, crop limits, and visible garments]",
+    "framing": "[orientation, decisive crop edges and placement]",
     "focus": "[the visible area that stays sharp]"
   },
   "style": "Neutral photorealistic photograph."
@@ -44,10 +45,15 @@ Use the following structure as a starting point. Replace all bracketed values us
 
 ## Worked examples
 
-### Low rear three-quarter bed portrait
+### Low rear three-quarter bed shot
 
 ```json
 {
+  "scene": {
+    "setting": "Burgundy bedding covers the mattress. An open paperback leans against a pillow beside the shoulder at frame left. The oak headboard ends about three-fifths across the frame beside an off-white wall.",
+    "support": "The mattress supports her hips, knees, and the visible elbow."
+  },
+  "subject_scale": "Medium-wide shot. Her reclining figure spans the near mattress, with bedding around her raised feet and the headboard beyond her shoulders.",
   "subject": {
     "subject": "One woman",
     "subject_proportions": "The head is in proportion to the visible neck and shoulders, and its size is consistent with the scale of the torso. The knee-to-ankle length is in proportion to the thigh, and the heel-to-toe length is in proportion to the lower leg. The nearer limbs show natural foreshortening consistent with the camera angle.",
@@ -66,17 +72,13 @@ Use the following structure as a starting point. Replace all bracketed values us
   "wardrobe": {
     "garments": "A plain white short-sleeved T-shirt and cream trousers gathered at the upper calves, leaving the feet bare."
   },
-  "environment": {
-    "setting": "Burgundy bedding covers the mattress. An open paperback leans against a pillow beside the shoulder at frame left. The oak headboard ends about three-fifths across the frame beside an off-white wall.",
-    "support": "The mattress supports her hips, knees, and the visible elbow."
-  },
-  "lighting": "Soft daylight from frame left illuminates her face, shirt, and feet. Highlights roll off gradually into midtones, shadows retain subtle tonal detail, and cast-shadow edges vary naturally with the size and direction of the light source.",
+  "lighting": "Soft daylight from frame left illuminates her face, shirt and feet and casts soft shadows into the folds of the bedding. Highlights roll off gradually into midtones, shadows retain subtle tonal detail, and cast-shadow edges vary naturally with the size and direction of the light source.",
   "camera": {
     "viewpoint": "The camera sits just above mattress height near the foot-end corner at frame left, aiming diagonally past the nearer shin toward her upper back. Burgundy bedding shows between the raised shins, and the headboard lies behind her shoulders.",
-    "framing": "Vertical 3:4 frame. Her head straddles the left vertical thirds line and sits mostly above the upper horizontal thirds line, with her eyes below the headboard rail. The nearer foot lies between the vertical thirds lines and below the upper horizontal thirds line. The higher foot lies right of the right vertical thirds line, with most of it below the upper horizontal thirds line. The nearer forefoot appears slightly narrower than her face at cheek level. The nearer knee meets the bottom edge, and the farther knee is partly cropped at frame right.",
+    "framing": "Vertical 3:4 frame. Her head is at upper left, her raised feet farther right. The nearer knee meets the bottom edge and the farther knee is cut at the right edge.",
     "focus": "The eyes and both feet are clear, and the books and bedding remain recognizable."
   },
-  "style": "Photorealistic indoor portrait with soft daylight."
+  "style": "Photorealistic indoor photograph with soft daylight."
 }
 ```
 
@@ -84,12 +86,16 @@ Use the following structure as a starting point. Replace all bracketed values us
 
 ```json
 {
+  "scene": {
+    "setting": "Dark metal-framed glass stands behind her. A warm pendant glows at frame left and ceiling track lights recede across frame right."
+  },
+  "subject_scale": "Tight close-up. Her face and supporting fist fill the foreground, leaving slim strips of glass beside her shoulders.",
   "subject": {
     "subject": "One woman",
     "subject_proportions": "The head is in proportion to the visible neck and shoulders. Each palm is in scale with its wrist and forearm.",
     "hair": "Medium-length dark espresso-brown waves fall loose, with the fuller section draped over the shoulder at frame left.",
     "gaze": "Both eyes look off-frame right.",
-    "expression": "Her brows stay relaxed. Her closed lip line rises slightly at the mouth corner beside the fist on frame right."
+    "expression": "Her expression is neutral, with relaxed brows. Her closed lip line rises slightly at the mouth corner beside the fist on frame right."
   },
   "pose": {
     "summary": "A seated woman rests her cheek against a closed fist at frame right.",
@@ -100,16 +106,42 @@ Use the following structure as a starting point. Replace all bracketed values us
   "wardrobe": {
     "garments": "A dusty-rose top with a broad peach-toned cuff embroidered with red and coral flowers and green leaves. Red trim follows the wrist opening."
   },
-  "environment": {
-    "setting": "Dark metal-framed glass stands behind her. A warm pendant glows at frame left and ceiling track lights recede across frame right."
-  },
-  "lighting": "Soft frontal light defines the cheek-to-fist contact and the cuff stitching. Highlights roll off gradually into midtones, shadows retain subtle tonal detail, and cast-shadow edges vary naturally with the size and direction of the light source.",
+  "lighting": "A pendant glows against the darker glass. Soft frontal light defines the cheek-to-fist contact and the cuff stitching. Highlights roll off gradually into midtones, shadows retain subtle tonal detail, and cast-shadow edges vary naturally with the size and direction of the light source.",
   "camera": {
     "viewpoint": "The camera is close and slightly below her eyes, looking up toward her face. The cheek and supporting fist sit close together in depth, with the glass behind them.",
-    "framing": "Vertical 3:4 frame with a narrow margin above her crown. Her face sits mostly between the vertical thirds lines, with her eyes just above the upper horizontal thirds line. The jaw contact sits near the right vertical thirds line between the horizontal thirds lines, the fist extends to its right, and the embroidered sleeve fills the lower-right corner.",
+    "framing": "Vertical 3:4 frame with little headroom. The fist meets the jaw on the right and the embroidered sleeve crosses the lower-right corner.",
     "focus": "The eyes, jaw contact, and embroidered cuff are sharp against softer background lights."
   },
   "style": "Photorealistic indoor smartphone portrait."
+}
+```
+
+### Environment-dominant extreme wide shot
+
+```json
+{
+  "scene": {
+    "setting": "A broad landscaped garden stretches across the frame. A stone path enters from the lower center and recedes toward the right side of the middle distance. Open lawn covers the left foreground, with tall trees behind the path and open sky above.",
+    "support": "Both feet rest on the stone path in the middle distance."
+  },
+  "subject_scale": "Extreme wide shot. She stands small in the middle distance, dwarfed by the trees beside the path, with open lawn on either side.",
+  "subject": {
+    "subject": "One woman",
+    "hair": "Medium-length espresso brown dark hair worn down."
+  },
+  "pose": {
+    "summary": "One woman stands alone on the path facing the camera, with both arms resting loosely at her sides."
+  },
+  "wardrobe": {
+    "garments": "A plain light-blue dress and white shoes."
+  },
+  "lighting": "Soft daylight illuminates the open garden and figure. Highlights roll off gradually into midtones, shadows retain subtle tonal detail, and cast-shadow edges vary naturally with the size and direction of the light source.",
+  "camera": {
+    "viewpoint": "The camera stands at the near end of the path, looking level into the middle distance toward the figure and trees.",
+    "framing": "Vertical 3:4 frame. The full figure stands right of center. The path curves toward her from the lower edge.",
+    "focus": "The figure and surrounding garden remain recognizable."
+  },
+  "style": "Neutral photorealistic photograph."
 }
 ```
 
