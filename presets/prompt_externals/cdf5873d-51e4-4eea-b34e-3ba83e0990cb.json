@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "id": "cdf5873d-51e4-4eea-b34e-3ba83e0990cb",
+  "name": "Everyday interiors and outdoor places",
+  "category": "Environment",
+  "revision": 3,
+  "entries": [
+    {
+      "id": "f66e1c0a-7cb6-4750-b3e1-3f03b409dac4",
+      "name": "Courtyard garden",
+      "text": "A narrow brick courtyard is divided into herb beds by two crossing gravel paths. Rosemary spills over the low stone edging at the corners. A pear tree trained flat against the boundary wall leaves room for a bench beneath its branches. At the kitchen end, a downpipe empties into a rain barrel beside a stack of empty terracotta pots.",
+      "thumbnail": null
+    },
+    {
+      "id": "f0432b2b-91a7-4739-9fe3-f7505b2b4105",
+      "name": "Tidal pools",
+      "text": "At low tide, a shelf of layered coastal rock extends from the foot of a low cliff to the surf. Shallow pools fill the seams between tilted slabs. Barnacles ring the pools just above the waterline; brown kelp lies folded in the deeper channels. The shelf breaks up offshore into isolated ribs of rock with seawater between them.",
+      "thumbnail": null
+    },
+    {
+      "id": "2dcc6f1d-b58f-4034-a7ae-3582b1e8b4bb",
+      "name": "Alpine meadow",
+      "text": "A grassy basin lies above the tree line, bounded on one side by a grey scree slope. A narrow meltwater stream winds through the meadow, with sedges along its banks and small yellow wildflowers on the drier hummocks. A foot trail crosses the stream on flat stones and follows the contour toward a notch in the ridge.",
+      "thumbnail": null
+    },
+    {
+      "id": "25b312fc-9e09-44f5-98ec-9aa02d0383f1",
+      "name": "Market arcade",
+      "text": "A neighborhood produce market occupies a long brick arcade open to the street at both ends. Square columns separate the central tiled aisle from shallow stalls with roll-up shutters. Citrus and tomatoes fill slanted wooden trays; empty crates fit beneath the counters. A grated drain follows the aisle to a wash tap at the delivery entrance.",
+      "thumbnail": null
+    },
+    {
+      "id": "f9fe3550-2c43-47d1-b79c-8afefd1c6097",
+      "name": "Riverside footpath",
+      "text": "A packed-earth towpath follows the outside bend of a slow river. The bank drops steeply on the river side, where exposed willow roots hold the soil together. Across the bend, a low shelf of silt supports reeds and rushes. A narrow ditch runs along the field side of the path and passes beneath a little brick culvert.",
+      "thumbnail": null
+    },
+    {
+      "id": "8ace1752-ce94-4963-adc6-adcb4632c6f5",
+      "name": "Apartment kitchen",
+      "text": "A narrow galley kitchen has cream enamel cabinets along one wall and a shallow pantry opposite. The worktop turns beneath a sash window, ending at a stainless-steel sink with a ribbed draining board. A dish rack sits on the ribs; the cupboard pull directly below is worn to bare brass. At the far end, a folding table fits into the recess left by an old chimney breast.",
+      "thumbnail": null
+    },
+    {
+      "id": "30b98cbf-86d7-4aed-bbb6-13c8e9a1de92",
+      "name": "Living room",
+      "text": "A low walnut bookcase runs beneath the broad window of a mid-century living room. An olive wool sofa and a bentwood armchair face each other across a woven rug, leaving a clear passage from the hall to the balcony door. A pair of ceramic coasters rests on the glass coffee table. The parquet is paler where the rug has shifted.",
+      "thumbnail": null
+    },
+    {
+      "id": "3f14a34c-d9ca-4a61-bb5e-8050dee3045a",
+      "name": "Library reading room",
+      "text": "A former schoolroom serves as a neighborhood library. Tall sash windows occupy one long wall, with low bookcases fitted beneath their sills. Two oak reading tables run down the middle; their edges are rounded from wear. At the far end, a glazed partition separates the room from the lending desk, with a book trolley parked in the gap beside it.",
+      "thumbnail": null
+    },
+    {
+      "id": "ae0dac92-0c4c-4b54-b4a4-dae0cb1e97a1",
+      "name": "Bedroom",
+      "text": "A compact bedroom under a pitched roof has a low bed tucked beneath the eaves. The linen coverlet bunches against a painted timber headboard. A recessed wardrobe occupies the full-height wall opposite, leaving just enough space for its narrow doors to swing open. Beside the bed, a pine stool serves as a nightstand, its top marked by a pale water ring.",
+      "thumbnail": null
+    },
+    {
+      "id": "861300f9-f9d7-48e0-80ba-b975d34a0e64",
+      "name": "Glasshouse",
+      "text": "A brick aisle runs the length of a Victorian fern house beneath curved iron glazing bars. Raised beds flank the aisle, their stone rims mottled with moss. Tree ferns fill the taller central span; smaller maidenhair ferns occupy the sloping side bays. A narrow irrigation channel follows the base of each bed and feeds a grated sump beside the potting-room door.",
+      "thumbnail": null
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "id": "c8b89e24-05c1-41a0-81f8-25c9d65eadbd",
+  "name": "Daylight, household light and flash",
+  "category": "Lighting",
+  "revision": 2,
+  "entries": [
+    {
+      "id": "b6a3c9d5-8ca4-4e5a-9c96-cde46943bc20",
+      "name": "Outdoor · midday sun",
+      "text": "Direct sun falls from high overhead. Upper surfaces catch strong highlights; short shadows gather beneath projecting forms.",
+      "thumbnail": null
+    },
+    {
+      "id": "81ff9281-ab49-46c7-b03b-f42a8cffb837",
+      "name": "Outdoor · overcast",
+      "text": "Broad skylight filters through cloud cover. Shadows have soft edges and are deepest where surfaces meet.",
+      "thumbnail": null
+    },
+    {
+      "id": "67e57683-60a6-4e45-9dea-83b6a1d16d1e",
+      "name": "Outdoor · late sun",
+      "text": "Low, warm sunlight arrives from the left. Raised textures catch narrow highlights and cast long shadows to the right.",
+      "thumbnail": null
+    },
+    {
+      "id": "d2768b6c-99c9-4e26-abab-0266449570f8",
+      "name": "Outdoor · leaf-filtered sun",
+      "text": "Sunlight passes through gaps in foliage, scattering irregular patches of sun and shade across exposed surfaces.",
+      "thumbnail": null
+    },
+    {
+      "id": "af160cd7-e3f7-4508-9c9e-6847c53f845c",
+      "name": "Indoor · indirect window light",
+      "text": "Indirect daylight enters through a window on the right. The window-facing side is softly lit, with gradual falloff away from it.",
+      "thumbnail": null
+    },
+    {
+      "id": "755c00cc-a7d7-461f-9bd0-8b8c20a6bbb4",
+      "name": "Indoor · sheer curtain",
+      "text": "Daylight diffuses through a sheer curtain, spreading a broad, soft highlight across nearby surfaces with barely defined shadow edges.",
+      "thumbnail": null
+    },
+    {
+      "id": "63857113-be9f-4bfa-a314-a76d5dc97d65",
+      "name": "Indoor · warm table lamp",
+      "text": "In low evening light, a shaded household lamp provides a warm local glow that fades into the surrounding room.",
+      "thumbnail": null
+    },
+    {
+      "id": "e23d58fc-8abf-42c4-8ccf-b54a1dc932cf",
+      "name": "Indoor · open doorway",
+      "text": "Daylight enters a dim interior through an open door behind the subject. The bright opening outlines the figure while the near side remains in shade.",
+      "thumbnail": null
+    },
+    {
+      "id": "96555932-a41e-4b32-b2f8-1344b6084e9f",
+      "name": "Flash · direct after dark",
+      "text": "In low ambient light after dark, a brief on-camera flash lights the subject directly. Nearby surfaces cast crisp shadows and illumination drops off quickly with distance.",
+      "thumbnail": null
+    },
+    {
+      "id": "bf22d619-2943-4276-8886-487d502a9f5c",
+      "name": "Flash · ceiling bounce",
+      "text": "In a dim interior, flash bounced off a pale ceiling returns as broad overhead illumination. Shadows beneath the brow and chin stay soft, with faint room light farther away.",
+      "thumbnail": null
+    }
+  ]
+}

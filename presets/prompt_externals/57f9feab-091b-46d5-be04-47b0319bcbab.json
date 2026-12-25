@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "id": "57f9feab-091b-46d5-be04-47b0319bcbab",
+  "name": "Lens and exposure settings",
+  "category": "Camera",
+  "revision": 2,
+  "entries": [
+    {
+      "id": "23e3b4a8-fade-4253-85b5-a2e6881433c4",
+      "name": "35 mm · balanced",
+      "text": "Full-frame 35 mm lens, f/5.6, 1/250 s, ISO 200.",
+      "thumbnail": null
+    },
+    {
+      "id": "d6139dca-cd39-4d07-a6b3-e84eff6e90c5",
+      "name": "50 mm · shallow depth",
+      "text": "Full-frame 50 mm lens, f/2, 1/250 s, ISO 100.",
+      "thumbnail": null
+    },
+    {
+      "id": "16003ce5-86e1-42fb-bb74-66f2494e3f55",
+      "name": "85 mm · wide aperture",
+      "text": "Full-frame 85 mm lens, f/1.8, 1/320 s, ISO 200.",
+      "thumbnail": null
+    },
+    {
+      "id": "71580566-9dbb-4f81-8b70-d19a7591bbb0",
+      "name": "28 mm · deep focus",
+      "text": "Full-frame 28 mm lens, f/11, 1/125 s, ISO 200.",
+      "thumbnail": null
+    },
+    {
+      "id": "1873d628-bfbc-4f53-b983-ffe08d083dd2",
+      "name": "135 mm · moderate aperture",
+      "text": "Full-frame 135 mm lens, f/5.6, 1/500 s, ISO 400.",
+      "thumbnail": null
+    },
+    {
+      "id": "ba62cc15-0847-441e-b38b-13bd85e3fe96",
+      "name": "90 mm · macro lens",
+      "text": "Full-frame 90 mm macro lens, f/8, 1/200 s, ISO 400.",
+      "thumbnail": null
+    },
+    {
+      "id": "05d735e7-4ef2-43e3-864b-e273621a2baa",
+      "name": "50 mm · fast shutter",
+      "text": "Full-frame 50 mm lens, f/2.8, 1/1600 s, ISO 800.",
+      "thumbnail": null
+    },
+    {
+      "id": "3c7a24d3-1571-4c7b-9e9a-b4f07ef406a2",
+      "name": "35 mm · high sensitivity",
+      "text": "Full-frame 35 mm lens, f/2, 1/80 s, ISO 3200.",
+      "thumbnail": null
+    },
+    {
+      "id": "69ea27a3-39c7-4ce5-b6e9-45e55c9fcdb4",
+      "name": "70 mm · stopped down",
+      "text": "Full-frame 70 mm lens, f/8, 1/250 s, ISO 400.",
+      "thumbnail": null
+    },
+    {
+      "id": "5fe48c76-da0d-4209-8a4f-7af1941e9111",
+      "name": "40 mm · slow shutter",
+      "text": "Full-frame 40 mm lens, f/8, 1/15 s, ISO 100.",
+      "thumbnail": null
+    }
+  ]
+}

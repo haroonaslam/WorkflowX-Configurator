@@ -1,4 +1,4 @@
-"""Profile-local JSON libraries for PromptX Externals (Presets)."""
+"""Bundled and profile-local JSON libraries for PromptX Externals (Presets)."""
 
 import asyncio
 import base64
@@ -13,6 +13,7 @@ from aiohttp import web
 
 
 _FOLDER = "workflowx/prompt_externals_presets"
+_DEFAULTS = Path(__file__).resolve().parent / "presets" / "prompt_externals"
 _ROUTE = "/workflowx/external-presets"
 _LOCK = threading.Lock()
 
@@ -74,8 +75,15 @@ def _atomic_write(path, data):
         Path(temp).unlink(missing_ok=True)
 
 
-def _backup(path):
-    previous = path.read_bytes()
+def _source(path):
+    # A missing profile file with a recovery copy records a user deletion.
+    if path.exists() or path.with_suffix(".json.bak").exists():
+        return path
+    return _DEFAULTS / path.name
+
+
+def _backup(path, source):
+    previous = source.read_bytes()
     backup = path.with_suffix(".json.bak")
     _atomic_write(backup, previous)
     if backup.read_bytes() != previous:
@@ -85,10 +93,12 @@ def _backup(path):
 def _delete(root, ident, revision):
     path = root / (_id(ident) + ".json")
     with _LOCK:
-        if _read(path)["revision"] != revision:
+        source = _source(path)
+        if _read(source)["revision"] != revision:
             raise web.HTTPConflict(text="This file changed. Reopen it before deleting.")
-        _backup(path)
-        path.unlink()
+        root.mkdir(parents=True, exist_ok=True)
+        _backup(path, source)
+        path.unlink(missing_ok=True)
     return {"deleted": ident}
 
 
@@ -105,20 +115,30 @@ def _save(root, body):
     path = root / (ident + ".json")
     with _LOCK:
         root.mkdir(parents=True, exist_ok=True)
-        exists = path.exists()
-        if revision != (_read(path)["revision"] if exists else 0):
+        source = _source(path)
+        exists = source.exists()
+        if revision != (_read(source)["revision"] if exists else 0):
             raise web.HTTPConflict(text="This file changed in another editor. Reopen it before saving.")
-        if exists:
-            _backup(path)
+        if path.exists():
+            _backup(path, path)
         _atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8"))
     return data
 
 
+def _load(path):
+    with _LOCK:
+        return _read(_source(path))
+
+
 def _list(root):
     files = []
-    for path in sorted(root.glob("*.json")):
-        data = _read(path)
-        files.append({key: data[key] for key in ("id", "name", "category")})
+    with _LOCK:
+        names = {p.name for folder in (root, _DEFAULTS) for p in folder.glob("*.json")}
+        for name in sorted(names):
+            source = _source(root / name)
+            if source.exists():
+                data = _read(source)
+                files.append({key: data[key] for key in ("id", "name", "category")})
     return files
 
 
@@ -146,7 +166,7 @@ def register_routes():
     async def read_file(request):
         try:
             path = root(request) / (_id(request.match_info["id"]) + ".json")
-            return web.json_response(await asyncio.to_thread(_read, path))
+            return web.json_response(await asyncio.to_thread(_load, path))
         except FileNotFoundError as exc:
             raise web.HTTPNotFound(text="Preset file is unavailable.") from exc
         except ValueError as exc:

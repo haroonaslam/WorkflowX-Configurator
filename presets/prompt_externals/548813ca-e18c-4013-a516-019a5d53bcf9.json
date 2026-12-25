@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "id": "548813ca-e18c-4013-a516-019a5d53bcf9",
+  "name": "Subject crop",
+  "category": "Framing",
+  "revision": 1,
+  "entries": [
+    {
+      "id": "b7bf56f6-42c2-475c-a762-ca32a06615d0",
+      "name": "Full figure with space",
+      "text": "Include the entire figure, with generous space around its outermost visible points.",
+      "thumbnail": null
+    },
+    {
+      "id": "4e535023-f4fc-4cad-a301-76bccd7a3b31",
+      "name": "Full figure, tight",
+      "text": "Include the entire figure, leaving a narrow margin beyond its outermost visible points.",
+      "thumbnail": null
+    },
+    {
+      "id": "ff3becc5-ece4-47e5-bbc1-0bf405e96d96",
+      "name": "Below the knees",
+      "text": "Let the lower frame edge fall between the knees and ankles. Include the whole head.",
+      "thumbnail": null
+    },
+    {
+      "id": "8c1d1ca4-3b9a-48e4-a0a8-841722011a01",
+      "name": "Mid-thigh",
+      "text": "Frame from mid-thigh to just above the head.",
+      "thumbnail": null
+    },
+    {
+      "id": "fa2ed17c-059b-4d79-b4c4-f1e578c07967",
+      "name": "Waist up",
+      "text": "Frame from the waist to just above the head.",
+      "thumbnail": null
+    },
+    {
+      "id": "47952edb-836e-44c6-8421-547268c38faf",
+      "name": "Chest up",
+      "text": "Frame from mid-chest to just above the head.",
+      "thumbnail": null
+    },
+    {
+      "id": "09d1d35b-dc49-4efa-9f85-22a7ad5dfec5",
+      "name": "Head and shoulders",
+      "text": "Include the head and both shoulders, ending just below the collarbones.",
+      "thumbnail": null
+    },
+    {
+      "id": "cad610af-290d-4099-9eb7-20cf0d7448f2",
+      "name": "Tight face",
+      "text": "Fill the frame with the face, keeping the forehead and chin inside the edges.",
+      "thumbnail": null
+    },
+    {
+      "id": "69a4e01e-e3bd-4bc5-a0e7-99437def8535",
+      "name": "Eyes detail",
+      "text": "Crop closely around the eyes, including the brows and the bridge of the nose.",
+      "thumbnail": null
+    },
+    {
+      "id": "59f5dfb3-9e9f-446e-834a-a42c14da737e",
+      "name": "Hands detail",
+      "text": "Frame the hands and wrists, including the immediate point of contact when present.",
+      "thumbnail": null
+    }
+  ]
+}

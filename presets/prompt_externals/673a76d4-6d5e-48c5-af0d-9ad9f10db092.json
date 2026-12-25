@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "id": "673a76d4-6d5e-48c5-af0d-9ad9f10db092",
+  "name": "Vertical camera tilt",
+  "category": "Angle",
+  "revision": 1,
+  "entries": [
+    {
+      "id": "a73779d6-fca2-4120-baff-110c700c6523",
+      "name": "Level",
+      "text": "Keep the optical axis horizontal.",
+      "thumbnail": null
+    },
+    {
+      "id": "6c60fed4-1705-4e1a-9abe-ca44a4e85400",
+      "name": "Slight upward tilt",
+      "text": "Aim the optical axis 5 degrees above horizontal.",
+      "thumbnail": null
+    },
+    {
+      "id": "b6786fc4-bb73-4869-9c3d-d14949d25ad7",
+      "name": "Gentle upward tilt",
+      "text": "Aim the optical axis 15 degrees above horizontal.",
+      "thumbnail": null
+    },
+    {
+      "id": "da2c2005-ae20-4806-9b41-a3d24a889318",
+      "name": "Moderate upward tilt",
+      "text": "Aim the optical axis 30 degrees above horizontal.",
+      "thumbnail": null
+    },
+    {
+      "id": "c1555052-f225-4c2f-80f4-b4bad0277db7",
+      "name": "Steep upward tilt",
+      "text": "Aim the optical axis 60 degrees above horizontal.",
+      "thumbnail": null
+    },
+    {
+      "id": "4004caca-58ad-4721-98d3-2b2206717c52",
+      "name": "Slight downward tilt",
+      "text": "Aim the optical axis 5 degrees below horizontal.",
+      "thumbnail": null
+    },
+    {
+      "id": "532715ff-528b-4ed2-9c9c-e48cbd7ad218",
+      "name": "Gentle downward tilt",
+      "text": "Aim the optical axis 15 degrees below horizontal.",
+      "thumbnail": null
+    },
+    {
+      "id": "c0dde94c-6777-46f2-9202-8e7062bb0860",
+      "name": "Moderate downward tilt",
+      "text": "Aim the optical axis 30 degrees below horizontal.",
+      "thumbnail": null
+    },
+    {
+      "id": "e802cde8-659a-4f3e-99a9-b9fd18d1c457",
+      "name": "Steep downward tilt",
+      "text": "Aim the optical axis 60 degrees below horizontal.",
+      "thumbnail": null
+    },
+    {
+      "id": "106278c8-169e-424b-8089-1fabdc40afc3",
+      "name": "Straight down",
+      "text": "Aim the optical axis vertically downward.",
+      "thumbnail": null
+    }
+  ]
+}

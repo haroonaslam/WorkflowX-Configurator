@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "id": "c93109f5-58cc-4d26-922a-c92312b82d3d",
+  "name": "Position around the subject",
+  "category": "Viewpoint",
+  "revision": 1,
+  "entries": [
+    {
+      "id": "86737189-89cb-4c0a-84a2-cc556a1953e2",
+      "name": "Front",
+      "text": "Position the camera directly in front of the subject.",
+      "thumbnail": null
+    },
+    {
+      "id": "2c2cd67b-2d45-475d-986c-1fc17eddbd03",
+      "name": "Slightly to the subject’s left",
+      "text": "Position the camera 20 degrees around from the front toward the subject’s left.",
+      "thumbnail": null
+    },
+    {
+      "id": "bcda31da-f1ac-4f09-9330-6a787e26cb3a",
+      "name": "Front-left quarter",
+      "text": "Position the camera halfway between the front and the subject’s left side.",
+      "thumbnail": null
+    },
+    {
+      "id": "1388f605-dcbf-4980-a401-3190d4a05d5a",
+      "name": "Left side",
+      "text": "Position the camera directly on the subject’s left side.",
+      "thumbnail": null
+    },
+    {
+      "id": "60598ba1-1eb6-414e-9591-b9f4035f45b4",
+      "name": "Rear-left quarter",
+      "text": "Position the camera halfway between the back and the subject’s left side.",
+      "thumbnail": null
+    },
+    {
+      "id": "a2bb7bda-9ce9-4a7e-b91a-4aeea538d4f9",
+      "name": "Rear",
+      "text": "Position the camera directly behind the subject.",
+      "thumbnail": null
+    },
+    {
+      "id": "15b1e69a-dbbd-4bd9-9e01-fafd6aa7bc9d",
+      "name": "Rear-right quarter",
+      "text": "Position the camera halfway between the back and the subject’s right side.",
+      "thumbnail": null
+    },
+    {
+      "id": "4fd2e0c8-69cf-43fc-9dde-a3d3d6997220",
+      "name": "Right side",
+      "text": "Position the camera directly on the subject’s right side.",
+      "thumbnail": null
+    },
+    {
+      "id": "e5e68cda-e986-42eb-b1c7-1b0c9c0031e7",
+      "name": "Front-right quarter",
+      "text": "Position the camera halfway between the front and the subject’s right side.",
+      "thumbnail": null
+    },
+    {
+      "id": "e4562cad-ed8e-46ce-be36-c311b8373e28",
+      "name": "Slightly to the subject’s right",
+      "text": "Position the camera 20 degrees around from the front toward the subject’s right.",
+      "thumbnail": null
+    }
+  ]
+}

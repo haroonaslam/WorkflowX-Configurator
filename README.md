@@ -301,6 +301,15 @@ For example, set **Find** to `SECTION_{n}_FACE`, **Replace with** to `SECTION {n
 
 An unresolved image role such as `<HAND_REF>` or text alias such as `{{section:face}}` stays in the prompt. The workflow continues and reports the unresolved token in `debug_info` and the ComfyUI log. If an alias produces multiple distinct values, it also stays as written.
 
+**PromptX Externals (Presets)** includes 70 presets across Camera, Framing, Distance, Angle,
+Viewpoint, Environment, and Lighting. Shared defaults live in [presets/prompt_externals](presets/prompt_externals).
+The picker reads these directly. Saving a change creates a profile-specific version of that file under
+`workflowx/prompt_externals_presets` in the ComfyUI user profile. It takes precedence across package updates.
+Deleting a file leaves a recovery copy in the profile and hides the default. New default files appear on refresh.
+
+To publish a profile edit as a shared default, run `python scripts/promote_external_preset.py PATH_TO_PRESET_JSON`
+from the repository. Review the Git diff and commit the resulting file. This preserves file and entry IDs.
+
 **Auto Add** inserts multiline text before a selected enabled block. Use **Newline** for a line break between the prefix and the block, or **None** to join them directly. **Expanders** replace exact keys such as `{{style}}` with reusable text in blocks and Auto Add prefixes. Both features apply before custom text bindings and image references, so an expander can include a section marker or an image role token.
 
 See the [Prompt AssemblerX Advanced recipe](examples/README.md#prompt-assemblerx-advanced).
